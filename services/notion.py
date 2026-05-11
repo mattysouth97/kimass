@@ -102,3 +102,57 @@ def read_page(page_id: str) -> dict:
         "url": page.get("url", ""),
         "markdown": md,
     }
+
+
+def _rich_text_block(text: str) -> list[dict]:
+    """A minimal Notion rich_text payload representing plain text."""
+    return [{"type": "text", "text": {"content": text}}] if text else []
+
+
+def _markdown_to_blocks(md: str) -> list[dict]:
+    """Convert simple markdown to Notion blocks.
+
+    Supports: paragraphs, # / ## / ### headings, '- ' bullets, '1. ' numbered.
+    Anything else falls back to paragraph. This is intentionally minimal —
+    Phase 2 can extend with tables, code fences, etc.
+    """
+    blocks: list[dict] = []
+    for raw_line in md.split("\n"):
+        line = raw_line.rstrip()
+        if not line:
+            continue
+
+        if line.startswith("# "):
+            btype, content = "heading_1", line[2:]
+        elif line.startswith("## "):
+            btype, content = "heading_2", line[3:]
+        elif line.startswith("### "):
+            btype, content = "heading_3", line[4:]
+        elif line.startswith("- "):
+            btype, content = "bulleted_list_item", line[2:]
+        elif len(line) > 2 and line[0].isdigit() and line[1:].startswith(". "):
+            btype, content = "numbered_list_item", line[line.index(". ") + 2:]
+        else:
+            btype, content = "paragraph", line
+
+        blocks.append({
+            "object": "block",
+            "type": btype,
+            btype: {"rich_text": _rich_text_block(content)},
+        })
+    return blocks
+
+
+def create_page(parent_page_id: str, title: str, markdown_body: str = "") -> dict:
+    """Create a new page under a parent page. Returns {id, url}."""
+    children = _markdown_to_blocks(markdown_body)
+    page = _client.pages.create(
+        parent={"type": "page_id", "page_id": parent_page_id},
+        properties={
+            "title": {
+                "title": [{"type": "text", "text": {"content": title}}],
+            }
+        },
+        children=children,
+    )
+    return {"id": page["id"], "url": page.get("url", "")}
