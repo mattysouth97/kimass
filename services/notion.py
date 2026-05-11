@@ -1,9 +1,35 @@
 """Notion API wrapper. Each function corresponds to one tool exposed to Claude."""
 
 import os
+from datetime import datetime, timezone
+
 from notion_client import Client
 
 _client = Client(auth=os.environ.get("NOTION_API_KEY"))
+
+# Pages last edited >= this many months ago are flagged as potentially stale.
+# Six months is a deliberate compromise: short enough to catch genuinely outdated
+# strategy/policy docs, long enough that stable reference docs (glossaries,
+# architecture overviews) don't get false-flagged on every read.
+STALE_THRESHOLD_MONTHS = 6
+
+
+def _freshness_note(iso_timestamp: str, now: datetime | None = None) -> str:
+    """Return a Korean warning if the page is stale, else empty string.
+
+    `now` is injectable so tests can use a fixed reference time.
+    """
+    if not iso_timestamp:
+        return ""
+    try:
+        edited = datetime.fromisoformat(iso_timestamp.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return ""
+    now = now or datetime.now(timezone.utc)
+    months = max(0, (now - edited).days // 30)
+    if months < STALE_THRESHOLD_MONTHS:
+        return ""
+    return f"⚠ 마지막 수정: 약 {months}개월 전. 정보가 오래되었을 수 있으니 확인이 필요합니다."
 
 
 def _extract_title(page: dict) -> str:
@@ -93,14 +119,24 @@ def _fetch_children_paginated(block_id: str) -> list[dict]:
 
 
 def read_page(page_id: str) -> dict:
-    """Return {title, url, markdown} for the given page."""
+    """Return page metadata + body markdown.
+
+    Returns {title, url, markdown, last_edited_time, freshness_note}.
+    - last_edited_time: ISO timestamp from Notion (e.g. "2024-08-12T10:30:00.000Z").
+    - freshness_note: empty string when the page is recent; Korean warning string
+      when older than STALE_THRESHOLD_MONTHS. Claude should surface this in any
+      citation that quotes the page.
+    """
     page = _client.pages.retrieve(page_id=page_id)
     blocks = _fetch_children_paginated(page_id)
     md = _blocks_to_markdown(blocks, fetch_children=_fetch_children_paginated)
+    last_edited = page.get("last_edited_time", "")
     return {
         "title": _extract_title(page),
         "url": page.get("url", ""),
         "markdown": md,
+        "last_edited_time": last_edited,
+        "freshness_note": _freshness_note(last_edited),
     }
 
 

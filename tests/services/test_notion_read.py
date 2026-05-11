@@ -1,14 +1,16 @@
 """Tests for services.notion.read_page() and the block-to-markdown converter."""
 
+from datetime import datetime, timezone
 from unittest.mock import patch
 
-from services.notion import read_page, _blocks_to_markdown
+from services.notion import read_page, _blocks_to_markdown, _freshness_note
 
 
-def _page_object():
+def _page_object(last_edited_time: str = "2026-05-01T12:00:00.000Z"):
     return {
         "id": "abc123",
         "url": "https://notion.so/abc123",
+        "last_edited_time": last_edited_time,
         "properties": {
             "title": {
                 "type": "title",
@@ -76,7 +78,7 @@ def test_blocks_to_markdown_unknown_type_marked_as_unsupported():
 
 
 @patch("services.notion._client")
-def test_read_page_returns_title_url_markdown(mock_client):
+def test_read_page_returns_full_metadata(mock_client):
     mock_client.pages.retrieve.return_value = _page_object()
     mock_client.blocks.children.list.return_value = {
         "results": [_block("paragraph", "본문 한 줄.")],
@@ -88,3 +90,46 @@ def test_read_page_returns_title_url_markdown(mock_client):
     assert result["title"] == "테스트 페이지"
     assert result["url"] == "https://notion.so/abc123"
     assert "본문 한 줄." in result["markdown"]
+    assert result["last_edited_time"] == "2026-05-01T12:00:00.000Z"
+    # freshness_note depends on wall-clock vs. the fixture's edit time; we just
+    # confirm the key is present here — exact behavior is unit-tested below.
+    assert "freshness_note" in result
+
+
+@patch("services.notion._client")
+def test_read_page_surfaces_freshness_warning_for_old_page(mock_client):
+    # 2 years old → should trigger the warning regardless of when tests run
+    mock_client.pages.retrieve.return_value = _page_object(
+        last_edited_time="2024-01-15T08:00:00.000Z"
+    )
+    mock_client.blocks.children.list.return_value = {"results": [], "has_more": False}
+
+    result = read_page("abc123")
+
+    assert result["freshness_note"]
+    assert "오래" in result["freshness_note"]
+    assert "개월" in result["freshness_note"]
+
+
+def test_freshness_note_empty_for_recent_page():
+    now = datetime(2026, 5, 11, tzinfo=timezone.utc)
+    # 2 months ago — well within the 6-month threshold
+    assert _freshness_note("2026-03-11T00:00:00.000Z", now=now) == ""
+
+
+def test_freshness_note_warns_at_stale_threshold():
+    now = datetime(2026, 5, 11, tzinfo=timezone.utc)
+    # 8 months ago — past the threshold
+    note = _freshness_note("2025-09-11T00:00:00.000Z", now=now)
+    assert note != ""
+    assert "8개월" in note
+    assert "오래" in note
+
+
+def test_freshness_note_handles_missing_timestamp():
+    assert _freshness_note("", now=datetime(2026, 5, 11, tzinfo=timezone.utc)) == ""
+
+
+def test_freshness_note_handles_malformed_timestamp():
+    # Bad input shouldn't crash; just returns empty so the bot keeps working.
+    assert _freshness_note("not-a-date", now=datetime(2026, 5, 11, tzinfo=timezone.utc)) == ""
