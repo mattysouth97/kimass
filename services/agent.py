@@ -11,7 +11,7 @@ from anthropic import Anthropic
 
 from prompts.system_kr import SYSTEM_PROMPT_KR
 from prompts.tools import NOTION_TOOLS
-from services import notion
+from services import notion, g2b
 import json
 
 _client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
@@ -105,6 +105,7 @@ _TOOL_DISPATCH = {
     "notion_read_page":     lambda inp: notion.read_page(**inp),
     "notion_create_page":   lambda inp: notion.create_page(**inp),
     "notion_append_blocks": lambda inp: notion.append_blocks(**inp),
+    "g2b_search_bids":      lambda inp: g2b.search_bids(**inp),
 }
 
 

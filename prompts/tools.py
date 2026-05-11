@@ -93,6 +93,30 @@ NOTION_TOOLS = [
         },
     },
     {
+        "name": "g2b_search_bids",
+        "description": "나라장터(g2b)의 입찰공고를 키워드로 검색합니다. "
+                       "EMS, BEMS, FEMS, REMS 등 xEMS 관련 공고를 일일 또는 주간 단위로 조회할 때 사용하세요. "
+                       "사용자가 '오늘 입찰공고', '이번 주 EMS 공고', '조달청 공고' 등을 물을 때 호출합니다. "
+                       "결과는 공고번호로 중복 제거되고, 입찰마감일시 순으로 정렬되어 반환됩니다. "
+                       "각 레코드는 공고번호, 공고명, 발주기관, 공고일시, 입찰마감일시, 입찰방식, 분류(용역/물품/공사/외자), URL을 포함합니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "keywords": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "검색 키워드 목록. 비워두면 기본값 [EMS, BEMS, FEMS, REMS]가 사용됩니다.",
+                },
+                "days_back": {
+                    "type": "integer",
+                    "description": "오늘부터 며칠 전까지 등록된 공고를 조회할지 (1-30, 기본 1=오늘).",
+                    "default": 1,
+                },
+            },
+            "required": [],
+        },
+    },
+    {
         "name": "ask_user_question",
         "description": "사용자에게 명확한 답이 필요한 질문을 합니다. "
                        "요청이 모호하거나, 검색 결과 중 어느 것을 선택할지 불분명하거나, "

@@ -10,6 +10,7 @@ def test_expected_tools_declared():
         "notion_read_page",
         "notion_create_page",
         "notion_append_blocks",
+        "g2b_search_bids",
         "ask_user_question",
     }
     # Names must be unique — a duplicate would silently shadow in _TOOL_DISPATCH.
