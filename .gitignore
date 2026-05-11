@@ -1,0 +1,8 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+.cursor/
+.pytest_cache/
+*.log
+docs/superpowers/specs/.review/
