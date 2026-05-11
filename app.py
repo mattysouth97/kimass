@@ -11,6 +11,15 @@ to change.
 import logging
 import os
 import re
+import sys
+
+# Korean Windows consoles default to cp949, which can't encode emoji or some CJK
+# extensions and crashes on print(). Force UTF-8 on stdout/stderr so log lines
+# and emoji print on any platform; falls back to '?' for unencodable chars instead
+# of raising.
+for stream in (sys.stdout, sys.stderr):
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
 
 from dotenv import load_dotenv
 from slack_bolt import App
