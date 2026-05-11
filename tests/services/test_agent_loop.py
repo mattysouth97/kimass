@@ -87,3 +87,63 @@ def test_loop_caps_at_max_iterations_and_drops_tools_on_final_call(mock_client, 
     # Final call must not include `tools`
     final_kwargs = mock_client.messages.create.call_args_list[-1].kwargs
     assert "tools" not in final_kwargs
+
+
+@patch("services.agent.notion")
+@patch("services.agent._client")
+def test_loop_short_circuits_on_ask_user_question(mock_client, mock_notion):
+    mock_client.messages.create.side_effect = [
+        _response("tool_use", [
+            _tool_block(
+                "ask_user_question",
+                {"question": "어느 페이지를 말씀하시나요?"},
+                id_="ask1",
+            ),
+        ]),
+    ]
+
+    result = run(user_text="회의록에 추가해줘", thread_ts="T1")
+
+    # The question text is returned directly; no second API call.
+    assert result == "어느 페이지를 말씀하시나요?"
+    assert mock_client.messages.create.call_count == 1
+    # No Notion tool ran.
+    mock_notion.search.assert_not_called()
+    mock_notion.read_page.assert_not_called()
+    mock_notion.create_page.assert_not_called()
+    mock_notion.append_blocks.assert_not_called()
+    # History must include a synthetic tool_result so the next turn isn't orphaned.
+    persisted = THREAD_HISTORY["T1"]
+    last_user_msg = [m for m in persisted if m["role"] == "user"][-1]
+    assert isinstance(last_user_msg["content"], list)
+    assert last_user_msg["content"][0]["tool_use_id"] == "ask1"
+    assert last_user_msg["content"][0]["type"] == "tool_result"
+
+
+@patch("services.agent.notion")
+@patch("services.agent._client")
+def test_loop_ask_user_question_emits_placeholders_for_sibling_tools(mock_client, mock_notion):
+    # If Claude (mistakenly) emits ask_user_question alongside other tool calls in
+    # the same iteration, ALL of them must get synthetic tool_results — otherwise
+    # the next turn's API call 400s on an orphan tool_use.
+    mock_client.messages.create.side_effect = [
+        _response("tool_use", [
+            _tool_block("notion_search", {"query": "x"}, id_="search1"),
+            _tool_block(
+                "ask_user_question",
+                {"question": "어느 결과를 선택하시겠어요?"},
+                id_="ask1",
+            ),
+        ]),
+    ]
+
+    result = run(user_text="모호한 요청", thread_ts="T1")
+
+    assert result == "어느 결과를 선택하시겠어요?"
+    # notion.search was NOT executed (short-circuited).
+    mock_notion.search.assert_not_called()
+    # But both tool_use ids must have paired tool_results in history.
+    persisted = THREAD_HISTORY["T1"]
+    last_user_msg = [m for m in persisted if m["role"] == "user"][-1]
+    ids_in_history = {r["tool_use_id"] for r in last_user_msg["content"]}
+    assert ids_in_history == {"search1", "ask1"}

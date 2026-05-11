@@ -3,14 +3,17 @@
 from prompts.tools import NOTION_TOOLS
 
 
-def test_four_tools_declared():
-    names = [t["name"] for t in NOTION_TOOLS]
-    assert names == [
+def test_expected_tools_declared():
+    names = {t["name"] for t in NOTION_TOOLS}
+    assert names == {
         "notion_search",
         "notion_read_page",
         "notion_create_page",
         "notion_append_blocks",
-    ]
+        "ask_user_question",
+    }
+    # Names must be unique — a duplicate would silently shadow in _TOOL_DISPATCH.
+    assert len(names) == len(NOTION_TOOLS)
 
 
 def test_every_tool_has_required_anthropic_fields():

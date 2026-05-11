@@ -2,6 +2,7 @@
 
 from unittest.mock import patch, MagicMock
 
+from prompts.tools import NOTION_TOOLS
 from services.agent import run, THREAD_HISTORY
 
 
@@ -39,7 +40,7 @@ def test_run_calls_anthropic_with_system_prompt_and_tools(mock_client):
     assert kwargs["max_tokens"] == 2048
     assert "TheKIE" in kwargs["system"]
     assert isinstance(kwargs["tools"], list)
-    assert len(kwargs["tools"]) == 4
+    assert kwargs["tools"] == NOTION_TOOLS    # exact reference, not count
     assert kwargs["messages"][-1] == {"role": "user", "content": "안녕"}
 
 

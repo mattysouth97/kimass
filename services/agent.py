@@ -21,6 +21,11 @@ MAX_TOKENS = 2048
 MAX_ITERATIONS = 8
 MAX_HISTORY = 20
 
+# Special tool name that short-circuits the agentic loop: Claude uses it to
+# pause and ask the user a clarifying question. The loop returns the question
+# text to Slack and waits for the user's next message to resume.
+ASK_USER_TOOL = "ask_user_question"
+
 # Per-thread conversation history. Keys are Slack thread_ts strings.
 # In-memory only — Phase 4 replaces this with Redis.
 THREAD_HISTORY: dict[str, list[dict]] = {}
@@ -64,6 +69,30 @@ def run(user_text: str, thread_ts: str) -> str:
             break
 
         tool_blocks = [b for b in resp.content if getattr(b, "type", None) == "tool_use"]
+
+        # If Claude wants to ask the user a clarifying question, short-circuit:
+        # return the question to Slack now and resume on the next user message.
+        # We MUST emit a synthetic tool_result for every tool_use in this assistant
+        # message — Anthropic's API rejects an assistant tool_use without a paired
+        # tool_result on the next turn.
+        ask_blocks = [b for b in tool_blocks if b.name == ASK_USER_TOOL]
+        if ask_blocks:
+            placeholder_results = [
+                {
+                    "type": "tool_result",
+                    "tool_use_id": b.id,
+                    "content": (
+                        "사용자에게 질문 전달됨. 답변은 다음 메시지로 도착합니다."
+                        if b.name == ASK_USER_TOOL
+                        else f"보류됨: {b.name} 호출은 사용자 답변 후 다시 평가하세요."
+                    ),
+                }
+                for b in tool_blocks
+            ]
+            messages.append({"role": "user", "content": placeholder_results})
+            THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
+            return ask_blocks[0].input["question"]
+
         tool_results = [_execute_tool(b) for b in tool_blocks]
         messages.append({"role": "user", "content": tool_results})
 

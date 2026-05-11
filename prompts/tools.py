@@ -1,7 +1,12 @@
-"""Anthropic tool schemas exposed to Claude for Notion operations.
+"""Anthropic tool schemas exposed to Claude.
 
-The Korean descriptions are what Claude sees when deciding whether to call a tool;
-write them precisely so the model picks the right tool for the user's intent.
+Includes four Notion CRUD tools plus one conversational tool (ask_user_question)
+that lets Claude pause for clarification. The Korean descriptions are what Claude
+sees when deciding whether to call a tool; write them precisely so the model
+picks the right tool for the user's intent.
+
+The variable is still named NOTION_TOOLS for backward compatibility with the
+existing imports; conceptually it's "all tools the agent can call."
 """
 
 NOTION_TOOLS = [
@@ -85,6 +90,24 @@ NOTION_TOOLS = [
                 },
             },
             "required": ["page_id", "markdown_body"],
+        },
+    },
+    {
+        "name": "ask_user_question",
+        "description": "사용자에게 명확한 답이 필요한 질문을 합니다. "
+                       "요청이 모호하거나, 검색 결과 중 어느 것을 선택할지 불분명하거나, "
+                       "새 페이지의 부모/제목/내용에 대해 확인이 필요할 때 사용하세요. "
+                       "이 도구를 호출하면 대화가 일시 중지되고 질문이 사용자에게 전달됩니다. "
+                       "사용자의 답변은 다음 메시지로 전달됩니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "question": {
+                    "type": "string",
+                    "description": "사용자에게 할 질문 (한국어). 한 번에 한 가지만 묻습니다.",
+                },
+            },
+            "required": ["question"],
         },
     },
 ]
