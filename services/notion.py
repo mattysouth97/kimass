@@ -154,18 +154,129 @@ def _fetch_children_paginated(block_id: str) -> list[dict]:
     return results
 
 
+def _render_property_value(prop: dict) -> str:
+    """Render one Notion property as plain text. Returns "" for empty/skipped.
+
+    Notion has 20+ property types — this handles the ones that carry textual
+    content useful to a knowledge-base bot. Lower-value or complex types
+    (rollup, relation IDs, file blobs) are summarised or skipped, not raised.
+    """
+    ptype = prop.get("type", "")
+    payload = prop.get(ptype)
+    if payload is None:
+        return ""
+
+    # Title is already extracted via _extract_title; we skip here so it's not duplicated.
+    if ptype == "title":
+        return ""
+    if ptype == "rich_text":
+        return _rich_text_to_plain(payload)
+    if ptype in ("select", "status"):
+        return payload.get("name", "") if isinstance(payload, dict) else ""
+    if ptype == "multi_select":
+        return ", ".join(opt.get("name", "") for opt in payload or [])
+    if ptype == "date":
+        if not isinstance(payload, dict):
+            return ""
+        start = payload.get("start", "")
+        end = payload.get("end")
+        return f"{start} ~ {end}" if end else start
+    if ptype == "number":
+        return str(payload) if payload is not None else ""
+    if ptype in ("url", "email", "phone_number"):
+        return str(payload or "")
+    if ptype == "checkbox":
+        return "✓" if payload else "✗"
+    if ptype == "people":
+        return ", ".join(p.get("name", p.get("id", "")) for p in payload or [])
+    if ptype == "files":
+        return ", ".join(f.get("name", "") for f in payload or [])
+    if ptype in ("created_time", "last_edited_time"):
+        return payload[:10] if isinstance(payload, str) else ""
+    if ptype in ("created_by", "last_edited_by"):
+        return payload.get("name", payload.get("id", "")) if isinstance(payload, dict) else ""
+    if ptype == "formula":
+        # formula payload shape: {"type": "string|number|boolean|date", "<type>": value}
+        ftype = payload.get("type", "") if isinstance(payload, dict) else ""
+        return str(payload.get(ftype, "")) if ftype else ""
+    if ptype == "unique_id":
+        if not isinstance(payload, dict):
+            return ""
+        prefix = payload.get("prefix") or ""
+        num = payload.get("number", "")
+        return f"{prefix}-{num}" if prefix else str(num)
+    if ptype == "verification":
+        return payload.get("state", "") if isinstance(payload, dict) else ""
+    if ptype == "relation":
+        # Just count related items; resolving titles would need another API call per item.
+        return f"({len(payload)} 관련 항목)" if isinstance(payload, list) and payload else ""
+    if ptype == "rollup":
+        # Rollups can wrap any aggregated type; for PoC we summarise rather than recurse.
+        if not isinstance(payload, dict):
+            return ""
+        rtype = payload.get("type", "")
+        if rtype == "number":
+            return str(payload.get("number", ""))
+        if rtype == "string":
+            return str(payload.get("string", ""))
+        return ""
+    # Unknown property type — skip silently rather than emit a placeholder.
+    return ""
+
+
+def _properties_to_markdown(properties: dict) -> str:
+    """Render all non-title properties that have values as a markdown bullet list.
+
+    Empty properties are omitted. Title is skipped (already in result["title"]).
+    Returns "" if no property has a renderable value.
+    """
+    if not properties:
+        return ""
+    lines: list[str] = []
+    for name, prop in properties.items():
+        value = _render_property_value(prop)
+        if not value:
+            continue
+        # Inline short values; for long rich_text dump on its own line for readability.
+        if "\n" in value or len(value) > 80:
+            lines.append(f"- **{name}:**\n  {value}")
+        else:
+            lines.append(f"- **{name}:** {value}")
+    if not lines:
+        return ""
+    return "## 페이지 속성\n" + "\n".join(lines)
+
+
 def read_page(page_id: str) -> dict:
     """Return page metadata + body markdown.
 
     Returns {title, url, markdown, last_edited_time, freshness_note}.
-    - last_edited_time: ISO timestamp from Notion (e.g. "2024-08-12T10:30:00.000Z").
-    - freshness_note: empty string when the page is recent; Korean warning string
-      when older than STALE_THRESHOLD_MONTHS. Claude should surface this in any
-      citation that quotes the page.
+
+    The markdown combines TWO sources of content:
+    1. The page's *properties* (title, rich_text, status, date, tags, etc.).
+       Database rows store most of their content here, not in blocks.
+    2. The page's *child blocks* (paragraphs, headings, columns, tables, etc.).
+       Standalone pages store most of their content here.
+
+    For pages that are database rows, (2) is often empty and (1) carries the
+    real text. For standalone pages, the reverse. Combining both ensures we
+    surface whatever content actually exists.
     """
     page = _client.pages.retrieve(page_id=page_id)
     blocks = _fetch_children_paginated(page_id)
-    md = _blocks_to_markdown(blocks, fetch_children=_fetch_children_paginated)
+    body_md = _blocks_to_markdown(blocks, fetch_children=_fetch_children_paginated)
+    props_md = _properties_to_markdown(page.get("properties", {}))
+
+    parts: list[str] = []
+    if props_md:
+        parts.append(props_md)
+    if body_md:
+        # Add a "## 본문" header only when properties precede the body, so the
+        # two sections are visually distinct. A standalone page (no properties)
+        # gets its body as the entire markdown with no extra heading.
+        parts.append("## 본문\n" + body_md if props_md else body_md)
+    md = "\n\n".join(parts)
+
     last_edited = page.get("last_edited_time", "")
     return {
         "title": _extract_title(page),
