@@ -31,3 +31,74 @@ def search(query: str, page_size: int = 10) -> list[dict]:
             "last_edited_time": item.get("last_edited_time", ""),
         })
     return out
+
+
+def _rich_text_to_plain(rich_text: list[dict]) -> str:
+    return "".join(part.get("plain_text", "") for part in rich_text or [])
+
+
+# Block-type → markdown line renderer. Each entry takes the block payload
+# (block["paragraph"], block["heading_1"], etc.) and returns a markdown line.
+_BLOCK_RENDERERS = {
+    "paragraph":           lambda b: _rich_text_to_plain(b.get("rich_text", [])),
+    "heading_1":           lambda b: "# "    + _rich_text_to_plain(b.get("rich_text", [])),
+    "heading_2":           lambda b: "## "   + _rich_text_to_plain(b.get("rich_text", [])),
+    "heading_3":           lambda b: "### "  + _rich_text_to_plain(b.get("rich_text", [])),
+    "bulleted_list_item":  lambda b: "- "    + _rich_text_to_plain(b.get("rich_text", [])),
+    "numbered_list_item":  lambda b: "1. "   + _rich_text_to_plain(b.get("rich_text", [])),
+    "to_do":               lambda b: ("- [x] " if b.get("checked") else "- [ ] ") + _rich_text_to_plain(b.get("rich_text", [])),
+    "quote":               lambda b: "> "    + _rich_text_to_plain(b.get("rich_text", [])),
+    "callout":             lambda b: "> 💡 " + _rich_text_to_plain(b.get("rich_text", [])),
+    "toggle":              lambda b: "▸ "    + _rich_text_to_plain(b.get("rich_text", [])),
+    "divider":             lambda _b: "---",
+    "code":                lambda b: f"```{b.get('language', '')}\n" + _rich_text_to_plain(b.get("rich_text", [])) + "\n```",
+}
+
+
+def _blocks_to_markdown(blocks: list[dict], fetch_children) -> str:
+    """Render a list of Notion blocks as markdown text.
+
+    `fetch_children(block_id)` is injected so this function stays pure-ish and
+    testable without hitting the real API."""
+    lines: list[str] = []
+    for block in blocks:
+        btype = block.get("type", "")
+        renderer = _BLOCK_RENDERERS.get(btype)
+        if renderer is None:
+            lines.append(f"[unsupported block: {btype}]")
+            continue
+        lines.append(renderer(block.get(btype, {})))
+        if block.get("has_children"):
+            child_md = _blocks_to_markdown(fetch_children(block["id"]), fetch_children)
+            for child_line in child_md.split("\n"):
+                if child_line:
+                    lines.append("  " + child_line)
+    return "\n".join(lines)
+
+
+def _fetch_children_paginated(block_id: str) -> list[dict]:
+    """Drain all pages of a block's children."""
+    results: list[dict] = []
+    cursor = None
+    while True:
+        kwargs = {"block_id": block_id}
+        if cursor:
+            kwargs["start_cursor"] = cursor
+        resp = _client.blocks.children.list(**kwargs)
+        results.extend(resp.get("results", []))
+        if not resp.get("has_more"):
+            break
+        cursor = resp.get("next_cursor")
+    return results
+
+
+def read_page(page_id: str) -> dict:
+    """Return {title, url, markdown} for the given page."""
+    page = _client.pages.retrieve(page_id=page_id)
+    blocks = _fetch_children_paginated(page_id)
+    md = _blocks_to_markdown(blocks, fetch_children=_fetch_children_paginated)
+    return {
+        "title": _extract_title(page),
+        "url": page.get("url", ""),
+        "markdown": md,
+    }
