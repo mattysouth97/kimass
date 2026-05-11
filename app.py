@@ -22,6 +22,19 @@ for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
 
 from dotenv import load_dotenv
+
+# CRITICAL: load_dotenv() must run BEFORE the local imports below.
+# services/agent.py and services/notion.py construct API clients at module-import
+# time via os.environ.get(...) — if .env isn't loaded yet, the clients are built
+# with api_key=None and fail on first call with a confusing SDK error.
+load_dotenv()
+
+# Fail fast at startup instead of mid-conversation if any required env var is missing.
+_required = ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "ANTHROPIC_API_KEY", "NOTION_API_KEY"]
+_missing = [k for k in _required if not os.environ.get(k)]
+if _missing:
+    raise SystemExit(f"Missing required env vars in .env: {', '.join(_missing)}")
+
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
@@ -29,7 +42,6 @@ from listeners.assistant import register_assistant
 from services.agent import run as agent_run
 
 
-load_dotenv()
 logging.basicConfig(level=logging.INFO)
 
 app = App(token=os.environ["SLACK_BOT_TOKEN"])
