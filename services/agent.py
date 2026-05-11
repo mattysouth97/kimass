@@ -36,21 +36,39 @@ def _extract_text(content_blocks) -> str:
 
 
 def run(user_text: str, thread_ts: str) -> str:
-    """Handle one user message in the given Slack thread. Returns reply text."""
+    """Handle one user message in the given Slack thread.
+
+    Loops up to MAX_ITERATIONS, executing tool_use blocks each iteration.
+    On the final iteration `tools` is dropped so Claude must produce text.
+    """
     history = THREAD_HISTORY.get(thread_ts, [])
     messages = list(history) + [{"role": "user", "content": user_text}]
 
-    resp = _client.messages.create(
-        model=MODEL,
-        max_tokens=MAX_TOKENS,
-        system=SYSTEM_PROMPT_KR,
-        tools=NOTION_TOOLS,
-        messages=list(messages),
-    )
-    # Persist (trimmed) history. The tool loop is added in Task 14.
-    messages.append({"role": "assistant", "content": resp.content})
+    final_resp = None
+    for iteration in range(MAX_ITERATIONS):
+        is_last = iteration == MAX_ITERATIONS - 1
+        kwargs = {
+            "model": MODEL,
+            "max_tokens": MAX_TOKENS,
+            "system": SYSTEM_PROMPT_KR,
+            "messages": list(messages),    # shallow copy for test-stability
+        }
+        if not is_last:
+            kwargs["tools"] = NOTION_TOOLS
+
+        resp = _client.messages.create(**kwargs)
+        messages.append({"role": "assistant", "content": resp.content})
+        final_resp = resp
+
+        if resp.stop_reason != "tool_use":
+            break
+
+        tool_blocks = [b for b in resp.content if getattr(b, "type", None) == "tool_use"]
+        tool_results = [_execute_tool(b) for b in tool_blocks]
+        messages.append({"role": "user", "content": tool_results})
+
     THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
-    return _extract_text(resp.content)
+    return _extract_text(final_resp.content)
 
 
 _TOOL_DISPATCH = {
