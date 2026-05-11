@@ -156,3 +156,14 @@ def create_page(parent_page_id: str, title: str, markdown_body: str = "") -> dic
         children=children,
     )
     return {"id": page["id"], "url": page.get("url", "")}
+
+
+def append_blocks(page_id: str, markdown_body: str) -> dict:
+    """Append markdown content to the bottom of an existing page.
+
+    Returns {appended_block_count: int}."""
+    children = _markdown_to_blocks(markdown_body)
+    if not children:
+        return {"appended_block_count": 0}
+    resp = _client.blocks.children.append(block_id=page_id, children=children)
+    return {"appended_block_count": len(resp.get("results", []))}
