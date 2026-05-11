@@ -1,0 +1,43 @@
+"""Slack Assistant-class handlers.
+
+This file is intentionally thin: each handler converts a Slack event into a
+call to services.agent.run() and writes the result back. All LLM and Notion
+logic lives in services/.
+"""
+
+from slack_bolt import Assistant
+
+from services.agent import run as agent_run
+
+
+SUGGESTED_PROMPTS = [
+    {"title": "Notion 검색", "message": "Notion에서 ___ 관련 페이지를 찾아줘"},
+    {"title": "회의록 작성", "message": "방금 회의 내용을 ___ 페이지 아래에 회의록으로 저장해줘"},
+    {"title": "페이지 요약", "message": "이 페이지 URL의 내용을 요약해줘: "},
+]
+
+
+def register_assistant(app):
+    assistant = Assistant()
+
+    @assistant.thread_started
+    def handle_thread_started(say, set_suggested_prompts, logger):
+        try:
+            say("안녕하세요, 김비서입니다. 무엇을 도와드릴까요?")
+            set_suggested_prompts(prompts=SUGGESTED_PROMPTS, title="어떻게 도와드릴까요?")
+        except Exception as e:
+            logger.exception(f"thread_started 핸들러 오류: {e}")
+
+    @assistant.user_message
+    def handle_user_message(payload, set_status, say, logger, context):
+        try:
+            set_status("생각 중…")
+            user_text = payload.get("text", "")
+            thread_ts = context.get("thread_ts") or payload.get("thread_ts") or payload.get("ts", "")
+            answer = agent_run(user_text=user_text, thread_ts=thread_ts)
+            say(answer or "응답을 생성하지 못했습니다.")
+        except Exception as e:
+            logger.exception(f"user_message 핸들러 오류: {e}")
+            say("죄송합니다, 처리 중 오류가 발생했습니다.")
+
+    app.assistant(assistant)
