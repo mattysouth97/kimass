@@ -77,6 +77,95 @@ def test_blocks_to_markdown_unknown_type_marked_as_unsupported():
     assert "[unsupported block: embed]" in md
 
 
+def test_blocks_to_markdown_walks_into_column_list():
+    """The bug that hid Notion column-layout content from the bot.
+
+    Real Notion pages built with the two-column layout produce
+    `column_list -> column -> paragraph` nesting. Before the fix, the unknown
+    column_list block emitted a placeholder and skipped the children-recursion,
+    so all paragraph text inside the columns was invisible.
+    """
+    column_list = {
+        "id": "cl1",
+        "type": "column_list",
+        "has_children": True,
+        "column_list": {},
+    }
+    col_left = {"id": "col-left", "type": "column", "has_children": True, "column": {}}
+    col_right = {"id": "col-right", "type": "column", "has_children": True, "column": {}}
+    left_content = _block("paragraph", "왼쪽 열의 본문 내용.", _id="p-left")
+    right_content = _block("paragraph", "오른쪽 열의 본문 내용.", _id="p-right")
+
+    tree = {
+        "cl1": [col_left, col_right],
+        "col-left": [left_content],
+        "col-right": [right_content],
+    }
+
+    md = _blocks_to_markdown([column_list], fetch_children=lambda block_id: tree.get(block_id, []))
+
+    assert "왼쪽 열의 본문 내용." in md
+    assert "오른쪽 열의 본문 내용." in md
+    # Container blocks must NOT emit their type as a placeholder marker.
+    assert "[unsupported block: column_list]" not in md
+    assert "[unsupported block: column]" not in md
+
+
+def test_blocks_to_markdown_renders_table_rows():
+    table = {"id": "tb1", "type": "table", "has_children": True, "table": {}}
+    row1 = {
+        "id": "r1",
+        "type": "table_row",
+        "has_children": False,
+        "table_row": {
+            "cells": [
+                [{"plain_text": "항목"}],
+                [{"plain_text": "값"}],
+            ],
+        },
+    }
+    row2 = {
+        "id": "r2",
+        "type": "table_row",
+        "has_children": False,
+        "table_row": {
+            "cells": [
+                [{"plain_text": "예산"}],
+                [{"plain_text": "2조3,657억원"}],
+            ],
+        },
+    }
+
+    md = _blocks_to_markdown(
+        [table],
+        fetch_children=lambda block_id: [row1, row2] if block_id == "tb1" else [],
+    )
+
+    assert "| 항목 | 값 |" in md
+    assert "| 예산 | 2조3,657억원 |" in md
+
+
+def test_blocks_to_markdown_recurses_into_unknown_block_with_children():
+    """General safety net: any future Notion block type we don't recognize
+    should still get its children rendered. The placeholder is emitted at the
+    parent level so debugging is possible, but the inner text is preserved."""
+    unknown_parent = {
+        "id": "u1",
+        "type": "future_widget_2030",
+        "has_children": True,
+        "future_widget_2030": {},
+    }
+    inner = _block("paragraph", "안에 들어있는 텍스트입니다.", _id="inner")
+
+    md = _blocks_to_markdown(
+        [unknown_parent],
+        fetch_children=lambda block_id: [inner] if block_id == "u1" else [],
+    )
+
+    assert "[unsupported block: future_widget_2030]" in md
+    assert "안에 들어있는 텍스트입니다." in md
+
+
 @patch("services.notion._client")
 def test_read_page_returns_full_metadata(mock_client):
     mock_client.pages.retrieve.return_value = _page_object()

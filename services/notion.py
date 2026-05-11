@@ -63,8 +63,17 @@ def _rich_text_to_plain(rich_text: list[dict]) -> str:
     return "".join(part.get("plain_text", "") for part in rich_text or [])
 
 
+# Container block types — these don't have their own visible content; their
+# inner content reaches the output via the children-recursion in _blocks_to_markdown.
+# Listed here so the recursion knows NOT to indent children (the column layout
+# should flatten into normal flow when converted to markdown).
+_CONTAINER_BLOCKS = frozenset({"column_list", "column", "synced_block", "table"})
+
+
 # Block-type → markdown line renderer. Each entry takes the block payload
 # (block["paragraph"], block["heading_1"], etc.) and returns a markdown line.
+# Container blocks (column_list, column, synced_block, table) render as empty
+# strings — their inner content arrives via recursion into children.
 _BLOCK_RENDERERS = {
     "paragraph":           lambda b: _rich_text_to_plain(b.get("rich_text", [])),
     "heading_1":           lambda b: "# "    + _rich_text_to_plain(b.get("rich_text", [])),
@@ -78,6 +87,19 @@ _BLOCK_RENDERERS = {
     "toggle":              lambda b: "▸ "    + _rich_text_to_plain(b.get("rich_text", [])),
     "divider":             lambda _b: "---",
     "code":                lambda b: f"```{b.get('language', '')}\n" + _rich_text_to_plain(b.get("rich_text", [])) + "\n```",
+    # Container blocks — render as empty so we don't pollute output with markers.
+    # Their content reaches us via children recursion.
+    "column_list":         lambda _b: "",
+    "column":              lambda _b: "",
+    "synced_block":        lambda _b: "",
+    "table":               lambda _b: "",
+    # Table rows render as markdown pipe rows.
+    "table_row":           lambda b: "| " + " | ".join(
+        _rich_text_to_plain(cell) for cell in b.get("cells", [])
+    ) + " |",
+    # Child references — surface the title so Claude knows the sub-page exists.
+    "child_page":          lambda b: f"📄 (하위 페이지) {b.get('title', '(제목 없음)')}",
+    "child_database":      lambda b: f"📊 (데이터베이스) {b.get('title', '(이름 없음)')}",
 }
 
 
@@ -85,20 +107,34 @@ def _blocks_to_markdown(blocks: list[dict], fetch_children) -> str:
     """Render a list of Notion blocks as markdown text.
 
     `fetch_children(block_id)` is injected so this function stays pure-ish and
-    testable without hitting the real API."""
+    testable without hitting the real API.
+
+    Rules:
+    - Known block types use their renderer in _BLOCK_RENDERERS.
+    - Unknown block types emit a [unsupported block: <type>] placeholder.
+    - In BOTH cases, if the block has children we recurse into them — Notion's
+      column_list / column / synced_block / table containers carry all their
+      visible content in children, not in their own payload.
+    - Container blocks (see _CONTAINER_BLOCKS) flatten their children into the
+      parent's flow (no extra indent); other blocks indent children 2 spaces so
+      visual nesting (toggle, list-with-sub-bullet) survives the conversion.
+    """
     lines: list[str] = []
     for block in blocks:
         btype = block.get("type", "")
         renderer = _BLOCK_RENDERERS.get(btype)
         if renderer is None:
-            lines.append(f"[unsupported block: {btype}]")
-            continue
-        lines.append(renderer(block.get(btype, {})))
+            line = f"[unsupported block: {btype}]"
+        else:
+            line = renderer(block.get(btype, {}))
+        if line:                       # container renderers return "" — skip
+            lines.append(line)
         if block.get("has_children"):
             child_md = _blocks_to_markdown(fetch_children(block["id"]), fetch_children)
+            indent = "" if btype in _CONTAINER_BLOCKS else "  "
             for child_line in child_md.split("\n"):
                 if child_line:
-                    lines.append("  " + child_line)
+                    lines.append(indent + child_line)
     return "\n".join(lines)
 
 
