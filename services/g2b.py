@@ -28,11 +28,17 @@ BASE_URL = "https://apis.data.go.kr/1230000/ad/BidPublicInfoService"
 # Sub-endpoints grouped by Korean procurement category.
 # The category label flows through to the bot's response so users see which
 # kind of bid each result is (용역 = service contracts, 물품 = goods, etc.).
+#
+# The `PPSSrch` suffix variants ("나라장터검색조건에 의한 …조회") are the only
+# ones that actually honor `bidNtceNm` as a server-side title-substring filter;
+# the plain `getBidPblancListInfoServc` etc. silently ignore every filter param
+# and return the full date-windowed firehose. Verified live against data.go.kr
+# 2026-05-12 with distinctive keyword "키르기스스탄" → 1 hit vs. 4358 unfiltered.
 _ENDPOINTS = {
-    "용역": "/getBidPblancListInfoServc",
-    "물품": "/getBidPblancListInfoThng",
-    "공사": "/getBidPblancListInfoCnstwk",
-    "외자": "/getBidPblancListInfoFrgcpt",
+    "용역": "/getBidPblancListInfoServcPPSSrch",
+    "물품": "/getBidPblancListInfoThngPPSSrch",
+    "공사": "/getBidPblancListInfoCnstwkPPSSrch",
+    "외자": "/getBidPblancListInfoFrgcptPPSSrch",
 }
 
 DEFAULT_KEYWORDS = ["EMS", "BEMS", "FEMS", "REMS"]
