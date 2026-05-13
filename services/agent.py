@@ -36,9 +36,21 @@ _log = logging.getLogger("kimbiseo.agent")
 _client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
 MODEL = "claude-sonnet-4-5"
+MODEL_RFP_WRITER = "claude-opus-4-7"
 MAX_TOKENS = 2048
 MAX_ITERATIONS = 8
 MAX_HISTORY = 20
+
+
+def _select_model() -> str:
+    """Pick the Anthropic model based on the active RFP mode.
+
+    Writer mode uses Opus 4.7 to match the original Korean RFP Writer
+    agent's design; autonomous and legacy modes use Sonnet 4.5.
+    """
+    if os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
+        return MODEL_RFP_WRITER
+    return MODEL
 
 # Special tool name that short-circuits the agentic loop: Claude uses it to
 # pause and ask the user a clarifying question. The loop returns the question
@@ -94,7 +106,7 @@ def run(
     for iteration in range(MAX_ITERATIONS):
         is_last = iteration == MAX_ITERATIONS - 1
         kwargs = {
-            "model": MODEL,
+            "model": _select_model(),
             "max_tokens": MAX_TOKENS,
             "system": SYSTEM_PROMPT_KR,
             "messages": list(messages),    # shallow copy for test-stability

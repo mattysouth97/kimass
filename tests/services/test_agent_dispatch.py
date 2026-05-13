@@ -170,3 +170,25 @@ def test_dispatch_tool_error_sanitized_in_response():
     assert "xoxb-" not in result["content"]
     assert "https://" not in result["content"]
     assert "[token-redacted]" in result["content"] or "[url-redacted]" in result["content"]
+
+
+def test_select_model_defaults_to_sonnet(monkeypatch):
+    """Without the writer-mode flag, _select_model returns the Sonnet default."""
+    from services.agent import _select_model, MODEL
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
+    assert _select_model() == MODEL == "claude-sonnet-4-5"
+
+
+def test_select_model_uses_opus_in_writer_mode(monkeypatch):
+    """With KIMBISEO_ENABLE_RFP_WRITER_MODE=1, _select_model returns Opus 4.7."""
+    from services.agent import _select_model, MODEL_RFP_WRITER
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
+    assert _select_model() == MODEL_RFP_WRITER == "claude-opus-4-7"
+
+
+def test_select_model_autonomous_rfp_mode_still_sonnet(monkeypatch):
+    """Autonomous RFP mode keeps Sonnet — only Writer mode upgrades to Opus."""
+    from services.agent import _select_model, MODEL
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+    assert _select_model() == MODEL == "claude-sonnet-4-5"
