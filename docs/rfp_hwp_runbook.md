@@ -4,6 +4,25 @@
 
 이 매뉴얼은 김비서 봇의 RFP → HWPX 자동 초안 작성 파이프라인을 활성화하고 검증하는 방법을 설명합니다.
 
+## 두 가지 RFP 모드
+
+기보봇은 RFP 처리를 위해 상호 배타적인 두 가지 모드를 제공합니다:
+
+### 자율 모드 (`KIMBISEO_ENABLE_RFP_MODE=1`)
+- 사용자가 RFP 파일을 업로드하고 한 메시지로 요청 → 봇이 30분 안에 .hwpx 생성·업로드
+- 적합: 빠른 초안이 필요하고 사용자 검토가 제한적인 경우
+- 이전부터 운영 중인 기본 RFP 워크플로우
+
+### Writer 모드 (`KIMBISEO_ENABLE_RFP_WRITER_MODE=1`) — 신규
+- 인터뷰 방식으로 단계별 작성: 2-3라운드 인터뷰 → 구조 확정 → 섹션별 작성 → 다이어그램 → 로드맵·이해관계자 맵 → HWPX
+- 각 단계 후 ask_user_question으로 사용자 확정을 받음 (5-10턴 대화)
+- 적합: 고품질 RFP가 필요하고 사용자가 각 섹션을 검토할 시간이 있는 경우
+
+**두 모드는 동시에 활성화할 수 없습니다.** 환경 변수 두 개를 모두 `"1"`로 설정하면 봇이 시작 시 다음 메시지로 실패합니다:
+> `RuntimeError: KIMBISEO_ENABLE_RFP_MODE와 KIMBISEO_ENABLE_RFP_WRITER_MODE는 동시에 활성화할 수 없습니다. 두 모드 중 하나만 선택하세요.`
+
+도구 인벤토리는 동일합니다 (8 legacy + 5 RFP 도구 = 13개). 차이는 시스템 프롬프트에 있으며 Claude가 어떻게 도구들을 조합하는지가 달라집니다.
+
 ## 필수 환경 변수 (KIMBISEO_ENABLE_RFP_MODE=1일 때)
 
 ### KIMBISEO_COMPANY_DECK_PATH (필수)

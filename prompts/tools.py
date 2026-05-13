@@ -303,4 +303,12 @@ _RFP_TOOLS = [
     },
 ]
 
-NOTION_TOOLS = _LEGACY_TOOLS + (_RFP_TOOLS if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1" else [])
+_rfp_autonomous = os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1"
+_rfp_writer = os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1"
+if _rfp_autonomous and _rfp_writer:
+    raise RuntimeError(
+        "KIMBISEO_ENABLE_RFP_MODE와 KIMBISEO_ENABLE_RFP_WRITER_MODE는 동시에 활성화할 수 없습니다. "
+        "두 모드 중 하나만 선택하세요."
+    )
+
+NOTION_TOOLS = _LEGACY_TOOLS + (_RFP_TOOLS if (_rfp_autonomous or _rfp_writer) else [])

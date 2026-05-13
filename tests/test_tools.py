@@ -122,3 +122,62 @@ def test_slack_search_history_schema_matches_function_signature(monkeypatch):
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.tools)
+
+
+def test_writer_mode_registers_5_rfp_tools(monkeypatch):
+    """Writer mode registers the same 5 RFP tools as autonomous mode."""
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
+    importlib.reload(prompts.tools)
+    names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
+    assert len(names) == 13
+    assert "compose_hwpx_draft" in names
+    assert "extract_rfp" in names
+    assert "upload_hwpx_to_thread" in names
+    assert "web_search" in names
+    assert "slack_search_history" in names
+    # Teardown
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
+    importlib.reload(prompts.tools)
+
+
+def test_writer_mode_system_prompt_has_writer_section(monkeypatch):
+    """Writer mode includes the Korean RFP Writer section, NOT the autonomous one."""
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
+    importlib.reload(prompts.system_kr)
+    sp = prompts.system_kr.SYSTEM_PROMPT_KR
+    assert "Korean RFP Writer 워크플로우" in sp
+    assert "디스커버리 인터뷰" in sp
+    assert "구조 확정" in sp
+    # The autonomous RFP→HWPX section must NOT be present in writer mode
+    assert "RFP→HWPX 워크플로우" not in sp
+    # Teardown
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
+    importlib.reload(prompts.system_kr)
+
+
+def test_both_modes_simultaneously_raises_mutex_error(monkeypatch):
+    """Setting both flags at import time raises a clear RuntimeError."""
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
+    import prompts.tools
+    with pytest.raises(RuntimeError, match="동시에 활성화할 수 없습니다"):
+        importlib.reload(prompts.tools)
+    # Teardown: restore clean state
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
+    importlib.reload(prompts.tools)
+
+
+def test_autonomous_mode_system_prompt_still_works(monkeypatch):
+    """Regression: autonomous mode still gets its existing section."""
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+    importlib.reload(prompts.system_kr)
+    sp = prompts.system_kr.SYSTEM_PROMPT_KR
+    assert "RFP→HWPX 워크플로우" in sp
+    assert "Korean RFP Writer 워크플로우" not in sp
+    # Teardown
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
+    importlib.reload(prompts.system_kr)

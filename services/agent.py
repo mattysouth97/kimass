@@ -187,8 +187,8 @@ def _build_dispatch(ctx: dict) -> dict[str, Callable]:
         "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
     }
 
-    # Add RFP-mode tools only when registered (KIMBISEO_ENABLE_RFP_MODE=1)
-    if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1":
+    # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 5 RFP tools.
+    if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1" or os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
         from services import web_search as _web_search_mod
         from services import slack_history as _slack_history_mod
         from services import rfp_extract as _rfp_extract_mod
