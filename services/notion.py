@@ -356,17 +356,9 @@ def append_blocks(page_id: str, markdown_body: str) -> dict:
 # KB-capture: 프로젝트 DB query
 # ---------------------------------------------------------------------------
 
-# Reads the project DB UUID at call time (not import time) so tests can mock
-# without setting the env var.
 def _projects_db_id() -> str:
-    """Return the 프로젝트 DB UUID from the environment.
-
-    Raises RuntimeError if the env var is missing AND we are not in a test
-    context (i.e. the real _client would be called). In unit tests _client is
-    mocked so the empty string is never actually sent to Notion.
-    """
     db_id = os.environ.get("NOTION_PROJECTS_DB_ID", "")
-    if not db_id and not os.environ.get("PYTEST_CURRENT_TEST"):
+    if not db_id:
         raise RuntimeError(
             "NOTION_PROJECTS_DB_ID is not set in .env. "
             "Run scripts/setup_projects_db.py first."
