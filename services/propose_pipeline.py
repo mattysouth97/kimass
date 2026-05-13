@@ -59,6 +59,24 @@ _CANONICAL_SECTIONS = [
 _REQUIRED_FIELDS = ["pricing", "team", "differentiators", "win_themes"]
 
 
+def _text_from_doc(doc) -> str:
+    """Extract plain text from a parsed document value.
+
+    Handles the three shapes that parsers can return:
+    - str: returned as-is
+    - dict with a 'text' or 'body' key: returns that string value
+    - anything else: returns empty string
+
+    This prevents Python dict reprs from leaking into Claude prompts when
+    parsed values are dicts (e.g. from extract_hwp's JSON output).
+    """
+    if isinstance(doc, str):
+        return doc
+    if isinstance(doc, dict):
+        return doc.get("text") or doc.get("body") or ""
+    return ""
+
+
 # ---------------------------------------------------------------------------
 # Exception
 # ---------------------------------------------------------------------------
@@ -343,7 +361,7 @@ def _generate_outline(rfp: dict, parsed: dict) -> str:
     sections_text = "\n".join(
         f"- {s}" for s in rfp.get("required_sections", _CANONICAL_SECTIONS)
     )
-    deck_summary = str(parsed.get("deck", {}))[:500]
+    deck_summary = _text_from_doc(parsed.get("deck", {}))[:500]
 
     prompt = (
         prompt_template
@@ -383,8 +401,8 @@ def _expand_draft(outline: str, parsed: dict) -> str:
             "참고 자료:\n{references}"
         )
 
-    references_text = str(parsed.get("references", {}))[:1000]
-    tender_text = str(parsed.get("tender", {}))[:1000]
+    references_text = _text_from_doc(parsed.get("references", {}))[:1000]
+    tender_text = _text_from_doc(parsed.get("tender", {}))[:1000]
 
     prompt = (
         prompt_template
@@ -582,7 +600,7 @@ def compose_hwp_draft(intake: dict, *, ctx: dict) -> dict:
 
     # Step 3: RFP structure extraction
     t1 = time.perf_counter()
-    tender_text = str(parsed.get("tender", "")) if parsed.get("tender") else ""
+    tender_text = _text_from_doc(parsed.get("tender", ""))
     rfp = _extract_rfp_structure(tender_text)
 
     if len(rfp.get("required_sections", [])) < 3:

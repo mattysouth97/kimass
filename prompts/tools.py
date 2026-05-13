@@ -274,7 +274,8 @@ _RFP_TOOLS = [
         "description": "Slack 채널의 과거 대화 기록을 키워드로 검색합니다. "
                        "compose_hwpx_draft 파이프라인 내부에서 사내 맥락·이전 제안 사례 수집에 자동으로 사용되지만, "
                        "사용자가 직접 특정 키워드가 포함된 과거 대화를 찾고 싶을 때도 호출할 수 있습니다. "
-                       "channel_ids를 생략하면 접근 가능한 모든 채널을 대상으로 검색합니다.",
+                       "channel_id를 생략하면 접근 가능한 모든 채널을 대상으로 검색합니다. "
+                       "days_back으로 검색 기간(기본 30일)을 지정할 수 있습니다.",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -282,14 +283,18 @@ _RFP_TOOLS = [
                     "type": "string",
                     "description": "검색어.",
                 },
-                "channel_ids": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "검색 대상 채널 ID 목록 (선택). 생략하면 접근 가능한 모든 채널에서 검색합니다.",
+                "channel_id": {
+                    "type": "string",
+                    "description": "검색 대상 채널 ID (선택). 생략하면 접근 가능한 모든 채널에서 검색합니다.",
                 },
-                "max_per_channel": {
+                "days_back": {
                     "type": "integer",
-                    "description": "채널당 최대 반환 메시지 수 (기본 100, 최대 500).",
+                    "description": "검색 기간 — 오늘부터 며칠 전까지 (기본 30).",
+                    "default": 30,
+                },
+                "limit": {
+                    "type": "integer",
+                    "description": "반환할 최대 메시지 수 (기본 100).",
                     "default": 100,
                 },
             },

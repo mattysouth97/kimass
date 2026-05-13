@@ -260,3 +260,87 @@ def test_no_files_calls_agent_run(mock_run):
     mock_run.assert_called_once()
     say.assert_called_once_with("응답")
     set_status.assert_called_with("생각 중…")
+
+
+# ---------------------------------------------------------------------------
+# _download_file: size cap and host allowlist (Blocker E)
+# ---------------------------------------------------------------------------
+
+def test_download_file_rejects_disallowed_host(tmp_path):
+    """URLs from non-Slack hosts must raise RuntimeError."""
+    from listeners.assistant import _download_file
+
+    file = {
+        "name": "evil.hwpx",
+        "url_private_download": "https://evil.example.com/steal.hwpx",
+    }
+    with pytest.raises(RuntimeError, match="파일 호스트가 허용되지 않습니다"):
+        _download_file(file)
+
+
+def test_download_file_rejects_oversized_content_length(tmp_path):
+    """A Content-Length header exceeding 50 MB must raise RuntimeError."""
+    from listeners.assistant import _download_file
+
+    file = {
+        "name": "huge.hwpx",
+        "url_private_download": "https://files.slack.com/files/huge.hwpx",
+    }
+    mock_resp = MagicMock()
+    mock_resp.headers = {"Content-Length": str(60 * 1024 * 1024)}
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.__enter__ = lambda s: s
+    mock_resp.__exit__ = MagicMock(return_value=False)
+
+    with patch("listeners.assistant.requests.get", return_value=mock_resp):
+        with pytest.raises(RuntimeError, match="50MB"):
+            _download_file(file)
+
+
+def test_download_file_rejects_oversized_streaming(tmp_path):
+    """Streaming content that exceeds 50 MB mid-transfer must raise RuntimeError."""
+    from listeners.assistant import _download_file, _MAX_DOWNLOAD_BYTES
+
+    file = {
+        "name": "stream_huge.hwpx",
+        "url_private_download": "https://files.slack.com/files/stream_huge.hwpx",
+    }
+    # Two chunks: first is fine, second pushes over the limit
+    chunk_size = _MAX_DOWNLOAD_BYTES // 2 + 1
+    chunks = [b"x" * chunk_size, b"x" * chunk_size]
+
+    mock_resp = MagicMock()
+    mock_resp.headers = {"Content-Length": "0"}  # No hint upfront
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.iter_content = MagicMock(return_value=iter(chunks))
+    mock_resp.__enter__ = lambda s: s
+    mock_resp.__exit__ = MagicMock(return_value=False)
+
+    with patch("listeners.assistant.requests.get", return_value=mock_resp):
+        with pytest.raises(RuntimeError, match="스트리밍 중 감지"):
+            _download_file(file)
+
+
+def test_download_file_accepts_valid_file(tmp_path):
+    """A small file from files.slack.com downloads successfully."""
+    from listeners.assistant import _download_file
+
+    file = {
+        "name": "rfp.hwpx",
+        "url_private_download": "https://files.slack.com/files/rfp.hwpx",
+    }
+    content = b"valid hwpx content"
+    chunks = [content]
+
+    mock_resp = MagicMock()
+    mock_resp.headers = {"Content-Length": str(len(content))}
+    mock_resp.raise_for_status = MagicMock()
+    mock_resp.iter_content = MagicMock(return_value=iter(chunks))
+    mock_resp.__enter__ = lambda s: s
+    mock_resp.__exit__ = MagicMock(return_value=False)
+
+    with patch("listeners.assistant.requests.get", return_value=mock_resp):
+        dest = _download_file(file)
+
+    assert dest.name == "rfp.hwpx"
+    assert dest.read_bytes() == content

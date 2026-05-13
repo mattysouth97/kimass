@@ -8,6 +8,7 @@ or we hit the iteration cap.
 
 import logging
 import os
+import re
 import time
 from typing import Callable
 from anthropic import Anthropic
@@ -17,6 +18,19 @@ from prompts.tools import NOTION_TOOLS
 from services import notion, g2b
 from services.run_budget import RunBudget
 import json
+
+_URL_RE = re.compile(r"https?://\S+")
+_TOKEN_RE = re.compile(
+    r"\b(?:xoxb-|xapp-|ntn_|sk-ant-|secret_)[A-Za-z0-9_-]+"
+)
+
+
+def _sanitize_tool_error(name: str, exc: BaseException) -> str:
+    """Return a sanitized error message with URLs and tokens redacted."""
+    msg = str(exc)
+    msg = _URL_RE.sub("[url-redacted]", msg)
+    msg = _TOKEN_RE.sub("[token-redacted]", msg)
+    return f"Tool {name} failed: {msg}"
 
 _log = logging.getLogger("kimbiseo.agent")
 _client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
@@ -252,6 +266,6 @@ def _execute_tool(tool_use_block, dispatch: dict) -> dict:
         return {
             "type": "tool_result",
             "tool_use_id": tool_use_id,
-            "content": f"Tool {name} failed: {e}",
+            "content": _sanitize_tool_error(name, e),
             "is_error": True,
         }

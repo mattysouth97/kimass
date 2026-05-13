@@ -7,9 +7,11 @@ Coverage:
 - hwp_path branch: subprocess exit 0, exit 2 (manual paste), exit non-zero (RuntimeError)
 - Korean date formats: YYYY-MM-DD, YYYY.MM.DD, YYYY년 MM월 DD일
 - Section detection
+- Path traversal rejection (Blocker D)
 """
 
 import json
+import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -145,18 +147,24 @@ class TestKoreanDateFormats:
 # ---------------------------------------------------------------------------
 
 class TestHwpxPathBranch:
+    @patch("services.rfp_extract._validate_intake_path")
     @patch("services.rfp_extract.hwpx_runner")
-    def test_calls_text_extract(self, mock_hwpx):
+    def test_calls_text_extract(self, mock_hwpx, mock_validate):
         from services.rfp_extract import extract_rfp
+        from pathlib import Path
 
+        mock_validate.return_value = Path("/tmp/test.hwpx")
         mock_hwpx.text_extract.return_value = "발주기관: KISTEP\n제출기한: 2026.06.30\n"
         result = extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
         mock_hwpx.text_extract.assert_called_once()
 
+    @patch("services.rfp_extract._validate_intake_path")
     @patch("services.rfp_extract.hwpx_runner")
-    def test_text_extract_called_with_path_and_plain_format(self, mock_hwpx):
+    def test_text_extract_called_with_path_and_plain_format(self, mock_hwpx, mock_validate):
         from services.rfp_extract import extract_rfp
+        from pathlib import Path
 
+        mock_validate.return_value = Path("/tmp/test.hwpx")
         mock_hwpx.text_extract.return_value = "발주기관: KISTEP\n"
         extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
         call_kwargs = mock_hwpx.text_extract.call_args
@@ -165,18 +173,24 @@ class TestHwpxPathBranch:
             len(call_kwargs[0]) > 1 and call_kwargs[0][1] == "plain"
         )
 
+    @patch("services.rfp_extract._validate_intake_path")
     @patch("services.rfp_extract.hwpx_runner")
-    def test_deadline_extracted_from_hwpx_text(self, mock_hwpx):
+    def test_deadline_extracted_from_hwpx_text(self, mock_hwpx, mock_validate):
         from services.rfp_extract import extract_rfp
+        from pathlib import Path
 
+        mock_validate.return_value = Path("/tmp/test.hwpx")
         mock_hwpx.text_extract.return_value = "발주기관: KISTEP\n제출기한: 2026.06.30\n"
         result = extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
         assert result["detected_fields"]["deadline"] == "2026.06.30"
 
+    @patch("services.rfp_extract._validate_intake_path")
     @patch("services.rfp_extract.hwpx_runner")
-    def test_full_text_returned(self, mock_hwpx):
+    def test_full_text_returned(self, mock_hwpx, mock_validate):
         from services.rfp_extract import extract_rfp
+        from pathlib import Path
 
+        mock_validate.return_value = Path("/tmp/test.hwpx")
         mock_hwpx.text_extract.return_value = "본문입니다.\n"
         result = extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
         assert result["full_text"] == "본문입니다.\n"
@@ -187,10 +201,13 @@ class TestHwpxPathBranch:
 # ---------------------------------------------------------------------------
 
 class TestHwpPathBranch:
+    @patch("services.rfp_extract._validate_intake_path")
     @patch("services.rfp_extract.subprocess.run")
-    def test_exit_2_returns_manual_paste_sentinel(self, mock_run):
+    def test_exit_2_returns_manual_paste_sentinel(self, mock_run, mock_validate):
         from services.rfp_extract import extract_rfp
+        from pathlib import Path
 
+        mock_validate.return_value = Path("/tmp/test.hwp")
         mock_run.return_value = _fail_proc(returncode=2, stderr="needs manual paste")
         result = extract_rfp("/tmp/test.hwp", source_kind="hwp_path")
         assert result == {
@@ -200,10 +217,13 @@ class TestHwpPathBranch:
             "detected_fields": {},
         }
 
+    @patch("services.rfp_extract._validate_intake_path")
     @patch("services.rfp_extract.subprocess.run")
-    def test_nonzero_exit_raises_runtime_error(self, mock_run):
+    def test_nonzero_exit_raises_runtime_error(self, mock_run, mock_validate):
         from services.rfp_extract import extract_rfp
+        from pathlib import Path
 
+        mock_validate.return_value = Path("/tmp/test.hwp")
         mock_run.return_value = _fail_proc(returncode=1, stderr="처리 불가")
         with pytest.raises(RuntimeError, match="RFP 추출 실패"):
             extract_rfp("/tmp/test.hwp", source_kind="hwp_path")
@@ -289,3 +309,45 @@ class TestInvalidSourceKind:
 
         with pytest.raises(ValueError):
             extract_rfp("some text", source_kind="unknown_kind")  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# Path traversal protection (Blocker D)
+# ---------------------------------------------------------------------------
+
+class TestPathTraversalProtection:
+    def test_extract_rfp_rejects_path_traversal(self):
+        """Relative traversal paths are rejected with a Korean message."""
+        from services.rfp_extract import extract_rfp
+
+        with pytest.raises(ValueError, match="허용된 인테이크 디렉터리 외부"):
+            extract_rfp("../../etc/passwd", source_kind="hwpx_path")
+
+    def test_extract_rfp_rejects_absolute_path_outside_tempdir(self):
+        """Absolute paths outside temp dir are rejected."""
+        from services.rfp_extract import extract_rfp
+
+        with pytest.raises(ValueError, match="허용된 인테이크 디렉터리 외부"):
+            extract_rfp("C:/Windows/System32/config/SAM", source_kind="hwp_path")
+
+    def test_extract_rfp_rejects_absolute_path_outside_tempdir_hwpx(self):
+        """hwpx_path variant also rejects paths outside temp dir."""
+        from services.rfp_extract import extract_rfp
+
+        with pytest.raises(ValueError, match="허용된 인테이크 디렉터리 외부"):
+            extract_rfp("C:/Users/Nam/.env", source_kind="hwpx_path")
+
+    @patch("services.rfp_extract.hwpx_runner")
+    def test_extract_rfp_accepts_path_inside_tempdir(self, mock_hwpx, tmp_path):
+        """A .hwpx file written inside tempdir is accepted."""
+        from services.rfp_extract import extract_rfp, _ALLOWED_INTAKE_PREFIX
+
+        # Write a real file inside the system temp dir
+        hwpx_file = _ALLOWED_INTAKE_PREFIX / "test_intake.hwpx"
+        hwpx_file.write_bytes(b"dummy hwpx content")
+        try:
+            mock_hwpx.text_extract.return_value = "발주기관: 테스트\n"
+            result = extract_rfp(str(hwpx_file), source_kind="hwpx_path")
+            assert result["full_text"] == "발주기관: 테스트\n"
+        finally:
+            hwpx_file.unlink(missing_ok=True)

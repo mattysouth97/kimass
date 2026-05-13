@@ -102,3 +102,71 @@ def test_dispatch_tool_exception_returns_error_result(mock_notion):
 
     assert result.get("is_error") is True
     assert "API down" in result["content"]
+
+
+# ---------------------------------------------------------------------------
+# _sanitize_tool_error (Blocker F)
+# ---------------------------------------------------------------------------
+
+def test_sanitize_tool_error_redacts_url():
+    """URLs in exception messages must be replaced with [url-redacted]."""
+    from services.agent import _sanitize_tool_error
+
+    exc = RuntimeError("request failed: https://api.notion.com/v1/pages?token=abc123")
+    result = _sanitize_tool_error("notion_search", exc)
+
+    assert "[url-redacted]" in result
+    assert "https://" not in result
+    assert result.startswith("Tool notion_search failed:")
+
+
+def test_sanitize_tool_error_redacts_slack_token():
+    """Slack bot tokens must be replaced with [token-redacted]."""
+    from services.agent import _sanitize_tool_error
+
+    exc = RuntimeError("auth error with xoxb-123456-abcdef-GHIJKL")
+    result = _sanitize_tool_error("slack_search_history", exc)
+
+    assert "[token-redacted]" in result
+    assert "xoxb-" not in result
+
+
+def test_sanitize_tool_error_redacts_anthropic_token():
+    """Anthropic sk-ant- tokens must be replaced with [token-redacted]."""
+    from services.agent import _sanitize_tool_error
+
+    exc = RuntimeError("invalid key sk-ant-api03-XXXXX")
+    result = _sanitize_tool_error("compose_hwpx_draft", exc)
+
+    assert "[token-redacted]" in result
+    assert "sk-ant-" not in result
+
+
+def test_sanitize_tool_error_preserves_plain_message():
+    """Messages without URLs or tokens are returned unchanged (minus prefix)."""
+    from services.agent import _sanitize_tool_error
+
+    exc = RuntimeError("파이프라인 예산 초과")
+    result = _sanitize_tool_error("compose_hwpx_draft", exc)
+
+    assert result == "Tool compose_hwpx_draft failed: 파이프라인 예산 초과"
+
+
+def test_dispatch_tool_error_sanitized_in_response():
+    """_execute_tool must use _sanitize_tool_error, not bare str(e)."""
+    from services.agent import _execute_tool, _build_dispatch
+    from services.run_budget import RunBudget
+
+    ctx = {"thread_ts": "T1", "channel_id": None, "slack_client": None, "budget": RunBudget()}
+    dispatch = _build_dispatch(ctx)
+    # Inject a handler that raises with a token in the message
+    dispatch["notion_search"] = lambda inp: (_ for _ in ()).throw(
+        RuntimeError("failed: xoxb-secret-token-abc GET https://api.notion.com/pages")
+    )
+
+    result = _execute_tool(_tool_use("notion_search", {"query": "x"}), dispatch)
+
+    assert result.get("is_error") is True
+    assert "xoxb-" not in result["content"]
+    assert "https://" not in result["content"]
+    assert "[token-redacted]" in result["content"] or "[url-redacted]" in result["content"]

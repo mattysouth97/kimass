@@ -66,7 +66,7 @@ def _resp(content, stop_reason: str = "tool_use"):
 def _rfp_extraction_result(rfp_text: str) -> dict:
     """What rfp_extract.extract_rfp returns for raw_text."""
     from services.rfp_extract import extract_rfp
-    return extract_rfp(source=rfp_text, source_kind="raw_text")
+    return extract_rfp(source_value=rfp_text, source_kind="raw_text")
 
 
 def _build_valid_hwpx_bytes() -> bytes:
@@ -259,7 +259,7 @@ class TestFullPipelineTextRfp:
             _resp(
                 [_tool_use_block("extract_rfp", {
                     "source_kind": "raw_text",
-                    "source": rfp_text,
+                    "source_value": rfp_text,
                 }, "toolu_01")],
                 stop_reason="tool_use",
             ),
@@ -481,7 +481,7 @@ class TestFullPipelineTextRfp:
         expected_hwpx_path_sub = str(Path(tempfile.gettempdir()) / "proposal.hwpx")
 
         agent_responses = [
-            _resp([_tool_use_block("extract_rfp", {"source_kind": "raw_text", "source": rfp_text}, "t1")], "tool_use"),
+            _resp([_tool_use_block("extract_rfp", {"source_kind": "raw_text", "source_value": rfp_text}, "t1")], "tool_use"),
             _resp([_tool_use_block("web_search", {"query": "EMS 사례", "max_results": 3}, "t2")], "tool_use"),
             _resp([_tool_use_block("notion_query_database", {"data_source_id": "db1", "filter": {}}, "t3")], "tool_use"),
             _resp([_tool_use_block("slack_search_history", {"query": "제안서", "days_back": 90}, "t4")], "tool_use"),
@@ -633,7 +633,7 @@ class TestFullPipelineBudgetExceeded:
         }
 
         agent_responses = [
-            _resp([_tool_use_block("extract_rfp", {"source_kind": "raw_text", "source": rfp_text}, "b1")], "tool_use"),
+            _resp([_tool_use_block("extract_rfp", {"source_kind": "raw_text", "source_value": rfp_text}, "b1")], "tool_use"),
             _resp([_tool_use_block("web_search", {"query": "EMS", "max_results": 3}, "b2")], "tool_use"),
             _resp([_tool_use_block("notion_query_database", {"data_source_id": "db1", "filter": {}}, "b3")], "tool_use"),
             _resp([_tool_use_block("slack_search_history", {"query": "제안서", "days_back": 90}, "b4")], "tool_use"),

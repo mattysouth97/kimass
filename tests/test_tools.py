@@ -81,3 +81,44 @@ def test_system_prompt_omits_rfp_section_in_legacy_mode(monkeypatch):
     assert "## RFP→HWPX 워크플로우" not in prompts.system_kr.SYSTEM_PROMPT_KR
     # Teardown
     importlib.reload(prompts.system_kr)
+
+
+def test_extract_rfp_schema_matches_function_signature(monkeypatch):
+    """Schema 'required' fields must be valid kwargs for extract_rfp."""
+    import inspect
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+    importlib.reload(prompts.tools)
+    from services.rfp_extract import extract_rfp
+    sig = inspect.signature(extract_rfp)
+    for tool in prompts.tools.NOTION_TOOLS:
+        if tool["name"] == "extract_rfp":
+            for required in tool["input_schema"].get("required", []):
+                assert required in sig.parameters, (
+                    f"schema requires '{required}' but extract_rfp has {list(sig.parameters)}"
+                )
+    # Teardown
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
+    importlib.reload(prompts.tools)
+
+
+def test_slack_search_history_schema_matches_function_signature(monkeypatch):
+    """Schema 'required' fields must be valid kwargs for search_thread_history."""
+    import inspect
+    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+    importlib.reload(prompts.tools)
+    from services.slack_history import search_thread_history
+    sig = inspect.signature(search_thread_history)
+    for tool in prompts.tools.NOTION_TOOLS:
+        if tool["name"] == "slack_search_history":
+            for required in tool["input_schema"].get("required", []):
+                assert required in sig.parameters, (
+                    f"schema requires '{required}' but search_thread_history has {list(sig.parameters)}"
+                )
+            # Also verify old mismatched fields are gone
+            props = tool["input_schema"]["properties"]
+            assert "channel_ids" not in props, "channel_ids (array) must not appear in schema"
+            assert "max_per_channel" not in props, "max_per_channel must not appear in schema"
+            assert "channel_id" in props, "channel_id (single) must be in schema"
+    # Teardown
+    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
+    importlib.reload(prompts.tools)

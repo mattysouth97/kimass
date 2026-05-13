@@ -8,11 +8,15 @@ logic lives in services/.
 import os
 import tempfile
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests
 from slack_bolt import Assistant
 
 from services.agent import run as agent_run
+
+_MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+_ALLOWED_HOSTS = {"files.slack.com"}
 
 
 # Per-thread file cache: thread_ts -> {path, name, kind, size_kb}
@@ -52,14 +56,46 @@ def _accept_file(file: dict) -> str | None:
 
 
 def _download_file(file: dict) -> Path:
-    """Download a Slack file to a temp directory and return its path."""
+    """Download a Slack file to a temp directory and return its path.
+
+    Enforces a 50 MB size cap and restricts downloads to files.slack.com.
+    Raises RuntimeError with a Korean message on host or size violations.
+    """
     url = file.get("url_private_download") or file.get("url_private", "")
+    parsed = urlparse(url)
+    if parsed.hostname not in _ALLOWED_HOSTS:
+        raise RuntimeError(f"파일 호스트가 허용되지 않습니다: {parsed.hostname}")
+
     bot_token = os.environ.get("SLACK_BOT_TOKEN", "")
-    resp = requests.get(url, headers={"Authorization": f"Bearer {bot_token}"}, timeout=30)
-    resp.raise_for_status()
-    tmp_dir = tempfile.mkdtemp()
-    dest = Path(tmp_dir) / file["name"]
-    dest.write_bytes(resp.content)
+    with requests.get(
+        url,
+        headers={"Authorization": f"Bearer {bot_token}"},
+        stream=True,
+        timeout=30,
+    ) as resp:
+        resp.raise_for_status()
+        content_length = int(resp.headers.get("Content-Length", 0))
+        if content_length > _MAX_DOWNLOAD_BYTES:
+            raise RuntimeError(
+                f"파일 크기가 허용된 한도(50MB)를 초과합니다: {content_length} bytes"
+            )
+
+        tmp_dir = tempfile.mkdtemp()
+        dest = Path(tmp_dir) / file["name"]
+        bytes_written = 0
+        oversize = False
+        with dest.open("wb") as f:
+            for chunk in resp.iter_content(chunk_size=64 * 1024):
+                bytes_written += len(chunk)
+                if bytes_written > _MAX_DOWNLOAD_BYTES:
+                    oversize = True
+                    break
+                f.write(chunk)
+        if oversize:
+            dest.unlink(missing_ok=True)
+            raise RuntimeError(
+                "파일 크기가 허용된 한도(50MB)를 초과합니다 (스트리밍 중 감지)"
+            )
     return dest
 
 

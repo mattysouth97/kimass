@@ -9,10 +9,28 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Literal
 
 from services import hwpx_runner
+
+_ALLOWED_INTAKE_PREFIX = Path(tempfile.gettempdir()).resolve()
+
+
+def _validate_intake_path(path_str: str) -> Path:
+    """Resolve and confirm the path is under the system temp dir (where
+    Slack file downloads land). Reject path traversal attempts."""
+    resolved = Path(path_str).resolve()
+    try:
+        resolved.relative_to(_ALLOWED_INTAKE_PREFIX)
+    except ValueError:
+        raise ValueError(
+            f"파일 경로가 허용된 인테이크 디렉터리 외부입니다: {resolved}. "
+            "Slack 첨부 파일을 다시 업로드해 주세요."
+        )
+    return resolved
+
 
 PROPOSE_SCRIPTS_DIR = Path(
     os.environ.get(
@@ -54,13 +72,13 @@ _HEADING_RE = re.compile(
 
 
 def extract_rfp(
-    source: "str | bytes",
+    source_value: "str | bytes",
     source_kind: Literal["hwp_path", "hwpx_path", "raw_text"],
 ) -> dict:
     """Extract structured information from an RFP document.
 
     Args:
-        source: File path string or raw text string depending on source_kind.
+        source_value: File path string or raw text string depending on source_kind.
         source_kind: One of 'hwp_path', 'hwpx_path', or 'raw_text'.
 
     Returns:
@@ -73,14 +91,16 @@ def extract_rfp(
 
     Raises:
         RuntimeError: When hwp subprocess exits non-zero (not 2).
-        ValueError: On unknown source_kind.
+        ValueError: On unknown source_kind or path outside allowed intake dir.
     """
     if source_kind == "raw_text":
-        full_text = source
+        full_text = source_value
     elif source_kind == "hwpx_path":
-        full_text = hwpx_runner.text_extract(Path(source), format="plain")
+        path = _validate_intake_path(str(source_value))
+        full_text = hwpx_runner.text_extract(path, format="plain")
     elif source_kind == "hwp_path":
-        full_text = _run_extract_hwp(source)
+        path = _validate_intake_path(str(source_value))
+        full_text = _run_extract_hwp(str(path))
         if full_text is None:  # exit-2 sentinel
             return {
                 "requires_manual_paste": True,
