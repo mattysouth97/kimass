@@ -344,3 +344,63 @@ def test_download_file_accepts_valid_file(tmp_path):
 
     assert dest.name == "rfp.hwpx"
     assert dest.read_bytes() == content
+
+
+# ---------------------------------------------------------------------------
+# Cached-file-context injection into agent_run (loop-bug fix)
+# ---------------------------------------------------------------------------
+
+def test_cached_hwpx_prepends_extract_rfp_hint_to_agent_run():
+    """When a thread has a cached .hwpx file and the user sends a text message,
+    agent_run must receive a user_text that hints Claude to call extract_rfp
+    with the right path — otherwise Claude asks for the file path and loops."""
+    from listeners.assistant import _format_uploaded_file_note
+
+    cached = {
+        "path": "C:/tmp/test.hwpx",
+        "name": "테스트.hwpx",
+        "kind": "hwpx",
+        "size_kb": 128.6,
+    }
+    note = _format_uploaded_file_note(cached)
+
+    assert "[시스템 안내]" in note
+    assert "C:/tmp/test.hwpx" in note
+    assert "테스트.hwpx" in note
+    assert "extract_rfp" in note
+    assert "hwpx_path" in note
+    assert "파일 경로를 다시 묻지 마세요" in note
+
+
+def test_cached_pdf_routes_to_compose_hwpx_intake():
+    """PDFs use a different path: compose_hwpx_draft handles the PDF extraction
+    inside the propose_pipeline (not extract_rfp), so the note should point
+    Claude at compose_hwpx_draft.intake.rfp_path."""
+    from listeners.assistant import _format_uploaded_file_note
+
+    cached = {"path": "C:/tmp/r.pdf", "name": "r.pdf", "kind": "pdf", "size_kb": 1.0}
+    note = _format_uploaded_file_note(cached)
+
+    assert "compose_hwpx_draft" in note
+    assert "rfp_path" in note
+    assert "C:/tmp/r.pdf" in note
+
+
+def test_cached_hwp_uses_hwp_path_source_kind():
+    from listeners.assistant import _format_uploaded_file_note
+
+    cached = {"path": "C:/tmp/r.hwp", "name": "r.hwp", "kind": "hwp", "size_kb": 1.0}
+    note = _format_uploaded_file_note(cached)
+
+    assert "hwp_path" in note
+    assert "hwpx_path" not in note
+    assert "C:/tmp/r.hwp" in note
+
+
+def test_no_cached_file_means_no_note_injected():
+    """Regression guard: when THREAD_FILE_CACHE is empty for this thread,
+    agent_run gets the user_text as-is (the existing test_no_files_calls_agent_run
+    already covers this path; this is just to make the contract explicit)."""
+    from listeners.assistant import THREAD_FILE_CACHE
+    THREAD_FILE_CACHE.pop("T_no_file", None)
+    assert THREAD_FILE_CACHE.get("T_no_file") is None

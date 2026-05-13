@@ -55,6 +55,52 @@ def _accept_file(file: dict) -> str | None:
     return kind
 
 
+def _format_uploaded_file_note(cached: dict) -> str:
+    """Build a Korean system note announcing an uploaded file to the agent.
+
+    Called from handle_user_message when THREAD_FILE_CACHE has an entry for
+    the current thread. The returned string is prepended to user_text so
+    Claude sees the file path + format and can call extract_rfp /
+    compose_hwpx_draft directly instead of asking the user where the file is.
+    """
+    kind = cached.get("kind", "")
+    path = cached.get("path", "")
+    name = cached.get("name", "")
+
+    if kind == "hwpx":
+        hint = (
+            f"`extract_rfp(source_kind='hwpx_path', source_value='{path}')`를 호출해 "
+            "파일을 분석하세요."
+        )
+    elif kind == "hwp":
+        hint = (
+            f"`extract_rfp(source_kind='hwp_path', source_value='{path}')`를 호출해 "
+            "파일을 분석하세요."
+        )
+    elif kind == "pdf":
+        hint = (
+            f"`compose_hwpx_draft` 호출 시 intake의 rfp_path를 '{path}'로 지정하세요. "
+            "PDF는 파이프라인 내부에서 자동 추출됩니다."
+        )
+    elif kind == "raw_text":
+        hint = (
+            f"파일은 텍스트 형식입니다 (경로: {path}). "
+            "텍스트 내용이 필요하면 사용자에게 본문을 붙여넣어 달라고 요청한 뒤 "
+            "`extract_rfp(source_kind='raw_text', source_value=<내용>)`을 호출하세요."
+        )
+    else:
+        hint = f"파일 형식: {kind} (경로: {path})."
+
+    return (
+        "[시스템 안내] 이 대화 스레드에 사용자가 업로드한 파일이 있습니다:\n"
+        f"- 파일명: {name}\n"
+        f"- 경로: {path}\n"
+        f"- 형식: {kind}\n"
+        f"{hint}\n"
+        "사용자에게 파일 경로를 다시 묻지 마세요. 위 정보로 바로 도구를 호출하세요.\n\n"
+    )
+
+
 def _download_file(file: dict) -> Path:
     """Download a Slack file to a temp directory and return its path.
 
@@ -154,6 +200,15 @@ def register_assistant(app):
 
             set_status("생각 중…")
             user_text = payload.get("text", "")
+
+            # If a file was uploaded earlier in this thread, surface it to the
+            # agent as a system note. Without this, Claude can't know the file
+            # exists (the file_intake handler caches the path but agent.run()
+            # is a separate code path) and asks the user for the file path
+            # again — creating the upload→ack→draft→ask-for-path loop.
+            cached_file = THREAD_FILE_CACHE.get(thread_ts)
+            if cached_file:
+                user_text = _format_uploaded_file_note(cached_file) + user_text
 
             answer = agent_run(
                 user_text=user_text,
