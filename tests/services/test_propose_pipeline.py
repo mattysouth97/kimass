@@ -273,12 +273,12 @@ class TestRequiredSectionsUnder3:
 
 
 # ---------------------------------------------------------------------------
-# Test 5: test_gap_field_missing_surfaces_ask_user_question
+# Test 5: gap field missing → placeholder injection (not raise)
 # ---------------------------------------------------------------------------
 
 class TestGapFieldMissing:
-    def test_missing_pricing_raises_needs_input(self, tmp_path):
-        """Missing 'pricing' in intake → ProposePipelineNeedsInputError."""
+    def test_missing_pricing_injects_placeholder(self, tmp_path):
+        """Missing 'pricing' in intake → pipeline continues with '[확인 필요]' injected."""
         intake = {
             "rfp_path": "tender.hwp",
             "company_deck_path": "deck.pptx",
@@ -289,26 +289,65 @@ class TestGapFieldMissing:
         }
         ctx = _make_ctx(tmp_path)
 
-        mock_client = MagicMock()
-        sections = ["사업 개요", "수행 방법론", "추진 일정", "인력 투입 계획"]
-        rfp_response = MagicMock()
-        rfp_block = MagicMock()
-        rfp_block.type = "text"
-        rfp_block.text = json.dumps({"required_sections": sections})
-        rfp_response.content = [rfp_block]
-        mock_client.messages.create.return_value = rfp_response
-
+        mock_client = _make_mock_client()
         empty_proc = _ok_proc(stdout=json.dumps({"text": "parsed"}))
+        lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
+
+        mock_runner = MagicMock()
+        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
+        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
+        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
             with patch("services.propose_pipeline._get_client", return_value=mock_client), \
-                 patch("subprocess.run", return_value=empty_proc), \
-                 patch("services.propose_pipeline._read_reference_prompt", return_value=""):
-                with pytest.raises(ProposePipelineNeedsInputError) as exc_info:
-                    compose_hwp_draft(intake, ctx=ctx)
+                 patch("subprocess.run", side_effect=[
+                     empty_proc,  # extract_hwp.py
+                     empty_proc,  # extract_pptx.py
+                     lint_proc,   # citation_lint.py
+                 ]), \
+                 patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
+                 patch("services.propose_pipeline.hwpx_runner", mock_runner):
+                result = compose_hwp_draft(intake, ctx=ctx)
 
-        assert "pricing" in exc_info.value.missing_fields
+        # Pipeline completes successfully
+        assert "hwpx_path" in result
+        # Placeholder injected into intake
+        assert intake["pricing"] == "[확인 필요]"
+
+    def test_all_soft_fields_missing_injects_all_placeholders(self, tmp_path):
+        """All soft fields missing → all four injected with '[확인 필요]'."""
+        intake = {
+            "rfp_path": "tender.hwp",
+            "company_deck_path": "deck.pptx",
+            # all soft fields missing
+        }
+        ctx = _make_ctx(tmp_path)
+
+        mock_client = _make_mock_client()
+        empty_proc = _ok_proc(stdout=json.dumps({"text": "parsed"}))
+        lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
+
+        mock_runner = MagicMock()
+        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
+        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
+        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
+            with patch("services.propose_pipeline._get_client", return_value=mock_client), \
+                 patch("subprocess.run", side_effect=[
+                     empty_proc,
+                     empty_proc,
+                     lint_proc,
+                 ]), \
+                 patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
+                 patch("services.propose_pipeline.hwpx_runner", mock_runner):
+                result = compose_hwp_draft(intake, ctx=ctx)
+
+        assert "hwpx_path" in result
+        for field in ("pricing", "team", "differentiators", "win_themes"):
+            assert intake[field] == "[확인 필요]", f"expected placeholder for {field}"
 
     def test_check_gap_fields_returns_all_missing(self):
         """_check_gap_fields returns all missing field names."""
@@ -324,6 +363,59 @@ class TestGapFieldMissing:
             "win_themes": "win",
         }
         assert _check_gap_fields(intake) == []
+
+
+# ---------------------------------------------------------------------------
+# Test 5b: PDF company deck extraction
+# ---------------------------------------------------------------------------
+
+class TestPdfCompanyDeck:
+    def test_compose_handles_pdf_company_deck(self, tmp_path):
+        """PDF company deck → extract_pdf.py called for deck, pipeline completes."""
+        intake = {
+            "rfp_path": "tender.hwp",
+            "company_deck_path": "(주식회사 더키) 2025 회사소개서.pdf",
+            "pricing": "협의 후 확정",
+            "team": "PM 1명, 개발자 3명",
+            "differentiators": "고유 기술 보유",
+            "win_themes": "가성비, 경험",
+        }
+        ctx = _make_ctx(tmp_path)
+
+        mock_client = _make_mock_client()
+        hwp_proc = _ok_proc(stdout=json.dumps({"text": "RFP 내용"}))
+        deck_proc = _ok_proc(stdout=json.dumps({"slides": [{"title": "회사 소개"}]}))
+        lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
+
+        mock_runner = MagicMock()
+        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
+        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
+        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
+            with patch("services.propose_pipeline._get_client", return_value=mock_client), \
+                 patch("subprocess.run", side_effect=[
+                     hwp_proc,   # extract_hwp.py for rfp
+                     deck_proc,  # extract_pdf.py for deck
+                     lint_proc,  # citation_lint.py
+                 ]) as mock_subproc, \
+                 patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
+                 patch("services.propose_pipeline.hwpx_runner", mock_runner):
+                result = compose_hwp_draft(intake, ctx=ctx)
+
+        assert "hwpx_path" in result
+
+        # Verify extract_pdf.py was invoked for the deck path
+        all_calls = mock_subproc.call_args_list
+        deck_calls = [
+            c for c in all_calls
+            if "extract_pdf.py" in str(c.args[0]) and
+               "(주식회사 더키) 2025 회사소개서.pdf" in str(c.args[0])
+        ]
+        assert len(deck_calls) == 1, (
+            f"Expected extract_pdf.py called once for PDF deck; calls were: {all_calls}"
+        )
 
 
 # ---------------------------------------------------------------------------

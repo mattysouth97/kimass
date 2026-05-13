@@ -70,11 +70,17 @@ def upload_hwpx_to_thread(
     active_client = client or _get_client()
     final_title = title or path.stem
 
+    output_ext = os.environ.get("KIMBISEO_OUTPUT_EXTENSION", ".hwp")
+    if not output_ext.startswith("."):
+        output_ext = "." + output_ext
+    upload_filename = path.stem + output_ext
+
     try:
         result = active_client.files_upload_v2(
             channel=channel,
             thread_ts=thread_ts,
             file=str(path),
+            filename=upload_filename,
             title=final_title,
             initial_comment=f"📎 {final_title} 초안이 준비되었습니다.",
         )

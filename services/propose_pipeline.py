@@ -207,6 +207,15 @@ def _parsers_parallel(intake: dict) -> dict:
             deck_path,
             deck_out,
         ]
+    elif deck_path and deck_path.lower().endswith(".pdf"):
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+            deck_out = f.name
+        tasks["deck"] = [
+            "python",
+            str(PROPOSE_SCRIPTS_DIR / "extract_pdf.py"),
+            deck_path,
+            deck_out,
+        ]
 
     ref_path = intake.get("reference_pdf_path", "")
     if ref_path and ref_path.lower().endswith(".pdf"):
@@ -612,10 +621,13 @@ def compose_hwp_draft(intake: dict, *, ctx: dict) -> dict:
 
     phase_timings["rfp_extract_ms"] = int((time.perf_counter() - t1) * 1000)
 
-    # Step 4: gap-filling
+    # Step 4: gap-filling — inject [확인 필요] placeholders for soft fields
     missing = _check_gap_fields(intake)
-    if missing:
-        raise ProposePipelineNeedsInputError(missing_fields=missing)
+    for field in missing:
+        _log.warning(
+            "intake에 '%s' 필드가 없습니다. '[확인 필요]' 마커를 삽입하고 계속 진행합니다.", field
+        )
+        intake[field] = "[확인 필요]"
 
     # Step 5: capability mapping
     t2 = time.perf_counter()

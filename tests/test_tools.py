@@ -178,6 +178,9 @@ def test_autonomous_mode_system_prompt_still_works(monkeypatch):
     sp = prompts.system_kr.SYSTEM_PROMPT_KR
     assert "RFP→HWPX 워크플로우" in sp
     assert "Korean RFP Writer 워크플로우" not in sp
+    # Change D: trimmed clarifying questions phrasing
+    assert "최대 2개" in sp, "trimmed-questions phrasing missing from autonomous mode prompt"
+    assert "2~3개" not in sp, "old 2~3개 questions phrasing must not appear in autonomous mode prompt"
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.system_kr)

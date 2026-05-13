@@ -353,3 +353,90 @@ class TestSlackApiError:
                 )
 
         assert "xoxb-secret-token" not in str(exc_info.value)
+
+
+# ---------------------------------------------------------------------------
+# Output extension tests (Change C)
+# ---------------------------------------------------------------------------
+
+class TestOutputExtension:
+    def test_upload_default_extension_is_hwp(self, tmp_path, monkeypatch):
+        """Without KIMBISEO_OUTPUT_EXTENSION set, upload filename ends in .hwp."""
+        hwpx_path = tmp_path / "proposal.hwpx"
+        _make_valid_hwpx(hwpx_path)
+
+        monkeypatch.delenv("KIMBISEO_OUTPUT_EXTENSION", raising=False)
+
+        mock_client = MagicMock()
+        mock_client.files_upload_v2.return_value = {
+            "ok": True,
+            "file": {"id": "F1", "permalink": "https://slack.com/files/F1"},
+        }
+
+        with patch("services.slack_upload.hwpx_runner.validate"):
+            from services.slack_upload import upload_hwpx_to_thread
+            upload_hwpx_to_thread(
+                channel="C1",
+                thread_ts="1.1",
+                hwpx_path=hwpx_path,
+                client=mock_client,
+            )
+
+        call_kwargs = mock_client.files_upload_v2.call_args[1]
+        assert call_kwargs["filename"].endswith(".hwp"), (
+            f"Expected .hwp extension, got: {call_kwargs['filename']}"
+        )
+
+    def test_upload_extension_env_override(self, tmp_path, monkeypatch):
+        """With KIMBISEO_OUTPUT_EXTENSION=.hwpx, upload filename ends in .hwpx."""
+        hwpx_path = tmp_path / "proposal.hwpx"
+        _make_valid_hwpx(hwpx_path)
+
+        monkeypatch.setenv("KIMBISEO_OUTPUT_EXTENSION", ".hwpx")
+
+        mock_client = MagicMock()
+        mock_client.files_upload_v2.return_value = {
+            "ok": True,
+            "file": {"id": "F2", "permalink": "https://slack.com/files/F2"},
+        }
+
+        with patch("services.slack_upload.hwpx_runner.validate"):
+            from services.slack_upload import upload_hwpx_to_thread
+            upload_hwpx_to_thread(
+                channel="C1",
+                thread_ts="1.1",
+                hwpx_path=hwpx_path,
+                client=mock_client,
+            )
+
+        call_kwargs = mock_client.files_upload_v2.call_args[1]
+        assert call_kwargs["filename"].endswith(".hwpx"), (
+            f"Expected .hwpx extension, got: {call_kwargs['filename']}"
+        )
+
+    def test_upload_extension_normalizes_missing_dot(self, tmp_path, monkeypatch):
+        """With KIMBISEO_OUTPUT_EXTENSION=hwp (no leading dot), still works."""
+        hwpx_path = tmp_path / "proposal.hwpx"
+        _make_valid_hwpx(hwpx_path)
+
+        monkeypatch.setenv("KIMBISEO_OUTPUT_EXTENSION", "hwp")
+
+        mock_client = MagicMock()
+        mock_client.files_upload_v2.return_value = {
+            "ok": True,
+            "file": {"id": "F3", "permalink": "https://slack.com/files/F3"},
+        }
+
+        with patch("services.slack_upload.hwpx_runner.validate"):
+            from services.slack_upload import upload_hwpx_to_thread
+            upload_hwpx_to_thread(
+                channel="C1",
+                thread_ts="1.1",
+                hwpx_path=hwpx_path,
+                client=mock_client,
+            )
+
+        call_kwargs = mock_client.files_upload_v2.call_args[1]
+        assert call_kwargs["filename"].endswith(".hwp"), (
+            f"Expected .hwp extension after dot normalization, got: {call_kwargs['filename']}"
+        )
