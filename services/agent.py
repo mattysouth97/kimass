@@ -40,7 +40,7 @@ MODEL = "claude-sonnet-4-5"
 MODEL_RFP_WRITER = "claude-opus-4-7"
 MAX_TOKENS = 2048
 MAX_ITERATIONS = 8
-MAX_HISTORY = 20
+MAX_HISTORY = 100
 
 
 def _select_model() -> str:
