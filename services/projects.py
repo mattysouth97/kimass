@@ -6,10 +6,16 @@ into the three on-demand flows + Friday cycle from the KB-capture spec.
 State is module-level dicts (PoC). Production migrates these to Redis.
 """
 
+import json
+import os
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
+from anthropic import Anthropic
+
 from services import notion, slack
+
+_anthropic_client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
 KST = timezone(timedelta(hours=9))
 
@@ -234,6 +240,132 @@ def _compose_consolidated_dm(projects: list) -> str:
         lines.append(f"  · 마지막 업데이트: {p.get('마지막 업데이트', '없음')}")
         lines.append(f"  · {_FRIDAY_QUESTIONS}")
     return "\n".join(lines)
+
+
+def process_owner_reply(user_id: str, reply_text: str, client: Any) -> dict:
+    """Flow B synthesis — transform an owner DM reply into property updates + approval DM.
+
+    Finds the most-recent PENDING_APPROVALS entry for this user with
+    stage == "awaiting_reply", calls Claude Haiku to extract structured
+    properties and draft markdowns, applies those via safe_update_property,
+    transitions the entry to stage == "awaiting_approval", and emits a
+    Block Kit DM with ✅/✏️/⏭ buttons.
+
+    Returns one of:
+      {"status": "no_pending"}               — no matching pending entry found
+      {"status": "synthesis_failed", "error": str} — Claude response not parseable
+      {"status": "queued_for_approval", "project_name": str} — success
+    """
+    # Find the most recently queued awaiting_reply entry for this user
+    matching_key = None
+    for key in reversed(list(PENDING_APPROVALS.keys())):
+        if key[0] == user_id and PENDING_APPROVALS[key].get("stage") == "awaiting_reply":
+            matching_key = key
+            break
+
+    if matching_key is None:
+        return {"status": "no_pending"}
+
+    pending = PENDING_APPROVALS[matching_key]
+    project_name = pending["project_name"]
+    project_id = pending["project_id"]
+
+    # Look up the project to get the page_id
+    project = find_project_by_name(project_name)
+    if project is None:
+        return {"status": "synthesis_failed", "error": f"Project '{project_name}' not found"}
+    page_id = project["id"]
+
+    # Build the Claude prompt
+    system_prompt = (
+        "당신은 김비서입니다. 사용자가 프로젝트 업데이트를 제출하면 정확한 JSON으로만 응답하세요. "
+        "다른 설명·전후 텍스트 없이 JSON만."
+    )
+    user_prompt = (
+        f"프로젝트: {project_name}\n\n"
+        f"담당자의 답변:\n---\n{reply_text}\n---\n\n"
+        "다음 JSON 형식으로만 응답하세요 (코드 펜스나 추가 텍스트 없이):\n"
+        "{\n"
+        '  "stage_change": null OR one of "🟢 진행 중" / "🟡 보류" / "✅ 완료" / "❌ 중단",\n'
+        '  "health": one of "🟢 정상" / "🟡 지연" / "🔴 위험",\n'
+        '  "summary_markdown": "현재 프로젝트 상태를 1-2 문단으로 요약한 한국어 텍스트. 답변에 명시된 사실만 사용.",\n'
+        '  "log_entry_markdown": "오늘 날짜로 시작하는 1줄 업데이트 로그 항목. 예: \'2026-05-13: ...\'"\n'
+        "}\n\n"
+        "규칙:\n"
+        "- stage_change는 담당자가 명시적으로 단계 변경을 요청한 경우에만 채우세요. 없으면 null.\n"
+        "- health는 항상 추론해서 채우세요 (현재 상태 + 일정 위험 + 막힌 부분 기반).\n"
+        "- summary_markdown은 답변에 없는 내용을 만들어내지 마세요."
+    )
+
+    # Call Claude Haiku for structured synthesis
+    try:
+        resp = _anthropic_client.messages.create(
+            model="claude-haiku-4-5-20251001",
+            max_tokens=1024,
+            system=system_prompt,
+            messages=[{"role": "user", "content": user_prompt}],
+        )
+        raw_text = resp.content[0].text
+        parsed = json.loads(raw_text)
+    except Exception as e:
+        return {"status": "synthesis_failed", "error": str(e)}
+
+    summary_markdown = parsed.get("summary_markdown", "")
+    log_entry_markdown = parsed.get("log_entry_markdown", "")
+    health = parsed.get("health", "")
+    stage_change = parsed.get("stage_change")
+
+    # Apply property updates via safe_update_property
+    today = datetime.now(KST).strftime("%Y-%m-%d")
+    safe_update_property(page_id, "진행상황", health)
+    if stage_change:
+        safe_update_property(page_id, "단계", stage_change)
+    safe_update_property(page_id, "마지막 업데이트", today)
+
+    # Transition pending entry to awaiting_approval with draft markdowns
+    PENDING_APPROVALS[matching_key]["stage"] = "awaiting_approval"
+    PENDING_APPROVALS[matching_key]["summary_markdown"] = summary_markdown
+    PENDING_APPROVALS[matching_key]["log_entry_markdown"] = log_entry_markdown
+
+    # Compose and send Block Kit approval DM
+    blocks = [
+        {"type": "section", "text": {"type": "mrkdwn", "text": f"*{project_name} 업데이트 초안*"}},
+        {"type": "divider"},
+        {"type": "section", "text": {"type": "mrkdwn", "text": f"*📋 현황 요약 (초안)*\n{summary_markdown}"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": f"*📝 업데이트 로그 항목 (초안)*\n{log_entry_markdown}"}},
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "✅ 승인"},
+                    "action_id": f"approve_{project_id}",
+                    "value": f"{user_id}::{project_id}",
+                    "style": "primary",
+                },
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "✏️ 수정"},
+                    "action_id": f"edit_{project_id}",
+                    "value": f"{user_id}::{project_id}",
+                },
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "⏭ 스킵"},
+                    "action_id": f"skip_{project_id}",
+                    "value": f"{user_id}::{project_id}",
+                },
+            ],
+        },
+    ]
+    slack.send_dm(
+        client=client,
+        user_id=user_id,
+        text=f"{project_name} 업데이트 초안 (승인 대기)",
+        blocks=blocks,
+    )
+
+    return {"status": "queued_for_approval", "project_name": project_name}
 
 
 def post_weekly_digest(client: Any, channel: str | None) -> dict:

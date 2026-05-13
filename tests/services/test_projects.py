@@ -228,3 +228,64 @@ def test_post_weekly_digest_returns_skipped_when_channel_unset():
     from services.projects import post_weekly_digest
     out = post_weekly_digest(client=MagicMock(), channel=None)
     assert out == {"posted": False, "reason": "channel_not_configured"}
+
+
+@patch("services.projects.notion")
+@patch("services.projects.slack")
+@patch("services.projects._anthropic_client")
+def test_process_owner_reply_writes_props_and_emits_approval_dm(mock_anthropic, mock_slack, mock_notion):
+    from services.projects import PENDING_APPROVALS, BOT_PROPERTY_STATE, process_owner_reply
+    PENDING_APPROVALS.clear()
+    PENDING_APPROVALS[("U1", "p-lucia")] = {
+        "stage": "awaiting_reply",
+        "project_id": "p-lucia",
+        "project_name": "프로젝트 Lucia",
+        "dm_channel": "D1", "dm_ts": "1.1",
+    }
+
+    # Notion lookup returns the project — current property values match last bot
+    # writes so safe_update_property's human-override guard does not block writes.
+    mock_notion.db_query_projects.return_value = [{
+        "id": "p-lucia", "제목": "프로젝트 Lucia",
+        "단계": "🟢 진행 중", "진행상황": "🟢 정상",
+        "담당자": {"id": "U1", "name": "민수"},
+        "마지막 업데이트": "2026-05-01", "url": "",
+    }]
+    # Seed BOT_PROPERTY_STATE so current == last_bot_write for each property;
+    # the guard only skips when current differs from BOTH last_bot_write and new_value.
+    BOT_PROPERTY_STATE.clear()
+    BOT_PROPERTY_STATE[("p-lucia", "진행상황")] = "🟢 정상"
+    BOT_PROPERTY_STATE[("p-lucia", "단계")] = "🟢 진행 중"
+    BOT_PROPERTY_STATE[("p-lucia", "마지막 업데이트")] = "2026-05-01"
+
+    # Claude response: JSON
+    mock_response = MagicMock()
+    mock_response.content = [MagicMock(text='{"stage_change": null, "health": "🟡 지연", "summary_markdown": "이번 주 진전 보고됨.", "log_entry_markdown": "2026-05-15: 진전"}')]
+    mock_anthropic.messages.create.return_value = mock_response
+
+    mock_slack.send_dm.return_value = {"ts": "9.9", "channel": "D1"}
+
+    out = process_owner_reply(user_id="U1", reply_text="이번 주 잘 진행됨.", client=MagicMock())
+
+    assert out["status"] == "queued_for_approval"
+    # Property updates via safe_update_property
+    assert mock_notion.update_project_properties.called
+    # Block Kit DM sent with approve/edit/skip buttons
+    mock_slack.send_dm.assert_called_once()
+    blocks = mock_slack.send_dm.call_args.kwargs.get("blocks", [])
+    action_ids = [el["action_id"] for b in blocks if b.get("type") == "actions" for el in b["elements"]]
+    assert any(aid.startswith("approve_") for aid in action_ids)
+    assert any(aid.startswith("edit_") for aid in action_ids)
+    assert any(aid.startswith("skip_") for aid in action_ids)
+    # PENDING_APPROVALS now has the synthesized markdowns
+    pending = PENDING_APPROVALS[("U1", "p-lucia")]
+    assert pending["stage"] == "awaiting_approval"
+    assert pending["summary_markdown"] == "이번 주 진전 보고됨."
+    assert pending["log_entry_markdown"] == "2026-05-15: 진전"
+
+
+def test_process_owner_reply_returns_no_pending_when_user_has_no_queued_sync():
+    from services.projects import PENDING_APPROVALS, process_owner_reply
+    PENDING_APPROVALS.clear()
+    out = process_owner_reply(user_id="U999", reply_text="hi", client=MagicMock())
+    assert out["status"] == "no_pending"
