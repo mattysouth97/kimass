@@ -50,6 +50,20 @@ For `prompts.tools` reload tests (env-gated tool inventory), `importlib.reload` 
 
 `services/rfp_extract.py::_validate_intake_path` rejects any file path outside `tempfile.gettempdir()`. The file_intake handler downloads to `tempfile.mkdtemp()` so the paths align. If you add another file-input path, route it through `_validate_intake_path` first.
 
+## Bundled skills
+
+The bot's two runtime skill dependencies (propose + hwpx-core) are
+bundled at [skills/propose/](skills/propose/) and [skills/hwpx-core/](skills/hwpx-core/).
+The default values of `KIMBISEO_PROPOSE_REFERENCES_DIR` and
+`HWPX_CORE_SKILL_DIR` are computed from `Path(__file__).resolve().parent.parent / "skills"`
+so the bot works on any host without env var setup. Override the env
+vars only when running against a different skill version (e.g. testing
+an updated propose/).
+
+Do NOT commit changes to bundled skill files casually — those are
+vendored from upstream skill repos. If you must edit, note the upstream
+hash in the commit message.
+
 ## File intake (Slack DM uploads)
 
 [listeners/assistant.py](listeners/assistant.py) `handle_user_message` handles three payload shapes:

@@ -33,11 +33,11 @@ _log = logging.getLogger("kimbiseo.propose_pipeline")
 # Module-level constants (env-driven, no hard-coded secondary paths)
 # ---------------------------------------------------------------------------
 
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent  # services/.. = project root
+_DEFAULT_PROPOSE_DIR = _PROJECT_ROOT / "skills" / "propose" / "references"
+
 REFERENCES_DIR = Path(
-    os.environ.get(
-        "KIMBISEO_PROPOSE_REFERENCES_DIR",
-        r"c:\Users\Nam\tas\skill\propose\references",
-    )
+    os.environ.get("KIMBISEO_PROPOSE_REFERENCES_DIR", str(_DEFAULT_PROPOSE_DIR))
 )
 PROPOSE_SCRIPTS_DIR = REFERENCES_DIR.parent / "scripts"
 

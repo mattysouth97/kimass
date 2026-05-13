@@ -32,11 +32,11 @@ def _validate_intake_path(path_str: str) -> Path:
     return resolved
 
 
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent  # services/.. = project root
+_DEFAULT_PROPOSE_DIR = _PROJECT_ROOT / "skills" / "propose" / "references"
+
 PROPOSE_SCRIPTS_DIR = Path(
-    os.environ.get(
-        "KIMBISEO_PROPOSE_REFERENCES_DIR",
-        r"c:\Users\Nam\tas\skill\propose\references",
-    )
+    os.environ.get("KIMBISEO_PROPOSE_REFERENCES_DIR", str(_DEFAULT_PROPOSE_DIR))
 ).parent / "scripts"
 
 # ---------------------------------------------------------------------------

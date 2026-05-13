@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "name": "hwpx-core",
+  "owner": "orientpine",
+  "repo": "honeypot",
+  "path": "plugins/hwpx-generator/skills/hwpx-core",
+  "branch": "main",
+  "sha": "8465d3fead7a38f590f0df31456a5fed75dae398",
+  "source": "manual"
+}

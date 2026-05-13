@@ -24,18 +24,10 @@ class HwpxValidationError(RuntimeError):
         self.stderr_tail = stderr_tail
 
 
-def _glob_skill_dir() -> str:
-    candidates = [
-        Path.home() / ".claude" / "skills" / "hwpx-core",
-        Path("c:/Users/Nam/.claude/skills/hwpx-core"),
-    ]
-    for c in candidates:
-        if c.exists():
-            return str(c)
-    return str(candidates[0])  # default even if missing
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent  # services/.. = project root
+_DEFAULT_HWPX_CORE_DIR = _PROJECT_ROOT / "skills" / "hwpx-core"
 
-
-SKILL_DIR = Path(os.environ.get("HWPX_CORE_SKILL_DIR") or _glob_skill_dir())
+SKILL_DIR = Path(os.environ.get("HWPX_CORE_SKILL_DIR", str(_DEFAULT_HWPX_CORE_DIR)))
 
 
 def _run(argv: list, timeout_s: int, stage: str) -> subprocess.CompletedProcess:

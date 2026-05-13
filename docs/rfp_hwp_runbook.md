@@ -31,16 +31,18 @@
 - 비어있는 더미 PPTX도 허용됩니다 (회사 자료가 아직 정리되지 않은 경우).
 - 미설정 시: 봇이 첫 `compose_hwpx_draft` 호출에서 `ProposePipelineNeedsInputError(["company_deck_path"])`를 발생시키며, 사용자에게 경로를 묻습니다.
 
-### KIMBISEO_PROPOSE_REFERENCES_DIR (필수)
+### KIMBISEO_PROPOSE_REFERENCES_DIR (선택 — 기본값: 번들 스킬)
 `propose` 스킬의 references/ 디렉터리 경로.
 포함 파일: `rfp-extractor-prompt.md`, `outline-prompt.md`, `draft-prompt.md`, `capability-mapping.md`, `rfp-structure-patterns.md`.
-- 기본 개발 머신: `c:\Users\Nam\tas\skill\propose\references\`
+- **기본값**: `<project>/skills/propose/references/` (프로젝트에 번들됨 — 별도 설치 불필요)
+- 재정의: 다른 스킬 버전을 테스트할 때만 환경 변수를 설정하세요.
 - `<KIMBISEO_PROPOSE_REFERENCES_DIR>/../scripts/` 디렉터리에 `extract_pptx.py`, `extract_hwp.py`, `extract_pdf.py`, `citation_lint.py`가 있어야 합니다.
-- 미설정 또는 경로 부재 시: 봇이 첫 `compose_hwpx_draft` 호출에서 `RuntimeError("KIMBISEO_PROPOSE_REFERENCES_DIR가 존재하지 않거나 읽을 수 없습니다: ...")`를 발생시킵니다.
+- 경로 부재 시: 봇이 첫 `compose_hwpx_draft` 호출에서 `RuntimeError("KIMBISEO_PROPOSE_REFERENCES_DIR가 존재하지 않거나 읽을 수 없습니다: ...")`를 발생시킵니다.
 
-### HWPX_CORE_SKILL_DIR (필수)
+### HWPX_CORE_SKILL_DIR (선택 — 기본값: 번들 스킬)
 `hwpx-core` 스킬 디렉터리 경로.
-- 기본값: `c:/Users/Nam/.claude/skills/hwpx-core/`
+- **기본값**: `<project>/skills/hwpx-core/` (프로젝트에 번들됨 — 별도 설치 불필요)
+- 재정의: 다른 스킬 버전을 테스트할 때만 환경 변수를 설정하세요.
 - 포함 스크립트: `build_hwpx.py`, `validate.py`, `page_guard.py`, `text_extract.py`, `md_parser.py`, `xml_writer.py`
 
 ### KIMBISEO_DRAFTS_PARENT_PAGE_ID (선택)
