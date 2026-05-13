@@ -5,9 +5,12 @@ call to services.agent.run() and writes the result back. All LLM and Notion
 logic lives in services/.
 """
 
+import re
+
 from slack_bolt import Assistant
 
 from services.agent import run as agent_run
+from services import projects
 
 
 SUGGESTED_PROMPTS = [
@@ -34,6 +37,21 @@ def register_assistant(app):
             set_status("생각 중…")
             user_text = payload.get("text", "")
             thread_ts = context.get("thread_ts") or payload.get("thread_ts") or payload.get("ts", "")
+
+            # Project flow recognition — short-circuit the deterministic
+            # "trigger full sync" path so Block Kit DMs can fire without the
+            # agent loop.
+            sync_match = re.search(r"프로젝트\s+(.+?)\s+(?:업데이트|동기화|sync)", user_text, re.IGNORECASE)
+            if sync_match:
+                project_name = sync_match.group(1).strip()
+                result = projects.trigger_sync(
+                    client=app.client,
+                    invoking_user_id=payload.get("user", ""),
+                    project_name=project_name,
+                )
+                say(result["message"])
+                return
+
             answer = agent_run(user_text=user_text, thread_ts=thread_ts)
             say(answer or "응답을 생성하지 못했습니다.")
         except Exception as e:
