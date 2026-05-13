@@ -62,6 +62,22 @@ For `prompts.tools` reload tests (env-gated tool inventory), `importlib.reload` 
 
 Without these branches, file+text in one message would silently drop the text (see commit `e56ea12`).
 
+## Thread state
+
+Per-thread state (conversation history + cached file) lives in
+[services/thread_state.py](services/thread_state.py) behind the
+`ThreadStateStore` Protocol. Production code uses the module-level
+`STORE` singleton (`InMemoryThreadStateStore`). Tests can construct
+their own store for isolation; reset via `store.clear_thread(thread_ts)`.
+
+`MAX_HISTORY` (currently 100) is enforced inside `set_history` —
+callers do NOT slice. The file cache has no eviction; it overwrites
+on each upload.
+
+`THREAD_HISTORY` and `THREAD_FILE_CACHE` (the previous module-level
+dicts) were removed in the ThreadStateStore migration. Don't reintroduce
+them — go through the store.
+
 ## Bot restart matters
 
-`THREAD_HISTORY` and `THREAD_FILE_CACHE` are in-memory only. Killing the bot wipes all cached Slack-thread state. Persistence (SQLite/Redis) is a deferred follow-up.
+The in-memory `STORE` is volatile across process restarts. Killing the bot wipes all cached Slack-thread state. Persistence (SQLite/Redis) is a deferred follow-up.

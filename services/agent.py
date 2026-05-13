@@ -18,6 +18,7 @@ from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
 from services import notion, g2b, manus, web_search, web_fetch
 from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
+from services.thread_state import STORE, ThreadStateStore
 import json
 
 _URL_RE = re.compile(r"https?://\S+")
@@ -40,7 +41,6 @@ MODEL = "claude-sonnet-4-5"
 MODEL_RFP_WRITER = "claude-opus-4-7"
 MAX_TOKENS = 2048
 MAX_ITERATIONS = 8
-MAX_HISTORY = 100
 
 
 def _select_model() -> str:
@@ -58,11 +58,6 @@ def _select_model() -> str:
 # text to Slack and waits for the user's next message to resume.
 ASK_USER_TOOL = "ask_user_question"
 
-# Per-thread conversation history. Keys are Slack thread_ts strings.
-# In-memory only — Phase 4 replaces this with Redis.
-THREAD_HISTORY: dict[str, list[dict]] = {}
-
-
 def _extract_text(content_blocks) -> str:
     """Pull the text out of an Anthropic message's content blocks."""
     parts = []
@@ -77,6 +72,7 @@ def run(
     thread_ts: str,
     channel_id: str | None = None,
     slack_client=None,
+    store: ThreadStateStore | None = None,
 ) -> str:
     """Handle one user message in the given Slack thread.
 
@@ -88,9 +84,13 @@ def run(
         thread_ts: Slack thread timestamp (used as history key).
         channel_id: Slack channel ID; required for channel-aware tools.
         slack_client: slack_sdk.WebClient instance; required for channel-aware tools.
+        store: ThreadStateStore to use; defaults to the module-level STORE singleton.
     """
     run_started = time.perf_counter()
     _log.info(f"agent.run START thread={thread_ts[:10]}… text={user_text[:60]!r}")
+
+    if store is None:
+        store = STORE
 
     profile_name = _classify_agent(user_text)
     profile = PLANNING_AGENT_PROFILE if profile_name == "planning" else DESIGN_AGENT_PROFILE
@@ -104,7 +104,7 @@ def run(
     }
     dispatch = _build_dispatch(ctx)
 
-    history = THREAD_HISTORY.get(thread_ts, [])
+    history = store.get_history(thread_ts)
     messages = list(history) + [{"role": "user", "content": user_text}]
 
     final_resp = None
@@ -151,13 +151,13 @@ def run(
                 for b in tool_blocks
             ]
             messages.append({"role": "user", "content": placeholder_results})
-            THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
+            store.set_history(thread_ts, messages)
             return ask_blocks[0].input["question"]
 
         tool_results = [_execute_tool(b, dispatch) for b in tool_blocks]
         messages.append({"role": "user", "content": tool_results})
 
-    THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
+    store.set_history(thread_ts, messages)
     total_ms = (time.perf_counter() - run_started) * 1000
     _log.info(f"agent.run END thread={thread_ts[:10]}… total={total_ms:.0f}ms")
     return _extract_text(final_resp.content)

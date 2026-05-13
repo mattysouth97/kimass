@@ -1,9 +1,11 @@
 """Tests for services.agent — the no-tool, single-call case first."""
 
+import pytest
 from unittest.mock import patch, MagicMock
 
 from prompts.tools import NOTION_TOOLS
-from services.agent import run, THREAD_HISTORY
+from services.agent import run
+from services.thread_state import STORE, InMemoryThreadStateStore
 
 
 def _fake_end_turn_response(text: str):
@@ -16,8 +18,12 @@ def _fake_end_turn_response(text: str):
     return msg
 
 
-def setup_function(_fn):
-    THREAD_HISTORY.clear()
+@pytest.fixture(autouse=True)
+def _reset_store_between_tests():
+    if isinstance(STORE, InMemoryThreadStateStore):
+        STORE._history.clear()
+        STORE._files.clear()
+    yield
 
 
 @patch("services.agent._client")
@@ -50,5 +56,5 @@ def test_run_persists_history_keyed_by_thread_ts(mock_client):
 
     run(user_text="첫 질문", thread_ts="T-abc")
 
-    assert "T-abc" in THREAD_HISTORY
-    assert THREAD_HISTORY["T-abc"][0]["content"] == "첫 질문"
+    assert STORE.get_history("T-abc") != []
+    assert STORE.get_history("T-abc")[0]["content"] == "첫 질문"

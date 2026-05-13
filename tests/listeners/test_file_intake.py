@@ -6,7 +6,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from listeners.assistant import THREAD_FILE_CACHE, _accept_file, register_assistant
+from listeners.assistant import _accept_file, register_assistant
+from services.thread_state import STORE, InMemoryThreadStateStore
 
 
 # ---------------------------------------------------------------------------
@@ -57,8 +58,13 @@ def _invoke_handler(payload: dict, *, thread_ts: str = "1234567890.000100"):
     return say, set_status, logger
 
 
-def setup_function(_fn):
-    THREAD_FILE_CACHE.clear()
+@pytest.fixture(autouse=True)
+def _reset_store_between_tests():
+    """Ensure each test starts with a clean store."""
+    if isinstance(STORE, InMemoryThreadStateStore):
+        STORE._history.clear()
+        STORE._files.clear()
+    yield
 
 
 # ---------------------------------------------------------------------------
@@ -119,9 +125,9 @@ def test_hwp_accepted_cached_ack_no_agent(mock_dl, tmp_path):
     say, set_status, _ = _invoke_handler(_make_payload([file]), thread_ts="T-hwp")
 
     # Cache populated
-    assert "T-hwp" in THREAD_FILE_CACHE
-    assert THREAD_FILE_CACHE["T-hwp"]["kind"] == "hwp"
-    assert THREAD_FILE_CACHE["T-hwp"]["name"] == "rfp.hwp"
+    assert STORE.get_cached_file("T-hwp") is not None
+    assert STORE.get_cached_file("T-hwp")["kind"] == "hwp"
+    assert STORE.get_cached_file("T-hwp")["name"] == "rfp.hwp"
 
     # Korean ack sent
     ack_call = say.call_args_list[0][0][0]
@@ -141,7 +147,7 @@ def test_hwpx_accepted(mock_dl, tmp_path):
     file = _make_file("doc.hwpx", "application/octet-stream")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-hwpx")
 
-    assert THREAD_FILE_CACHE["T-hwpx"]["kind"] == "hwpx"
+    assert STORE.get_cached_file("T-hwpx")["kind"] == "hwpx"
     assert "파일 수신" in say.call_args_list[0][0][0]
 
 
@@ -153,7 +159,7 @@ def test_pdf_accepted(mock_dl, tmp_path):
     file = _make_file("rfp.pdf", "application/pdf")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-pdf")
 
-    assert THREAD_FILE_CACHE["T-pdf"]["kind"] == "pdf"
+    assert STORE.get_cached_file("T-pdf")["kind"] == "pdf"
     assert "파일 수신" in say.call_args_list[0][0][0]
 
 
@@ -165,7 +171,7 @@ def test_txt_small_accepted_as_raw_text(mock_dl, tmp_path):
     file = _make_file("brief.txt", "text/plain", size=10240)
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-txt")
 
-    assert THREAD_FILE_CACHE["T-txt"]["kind"] == "raw_text"
+    assert STORE.get_cached_file("T-txt")["kind"] == "raw_text"
     assert "파일 수신" in say.call_args_list[0][0][0]
 
 
@@ -173,7 +179,7 @@ def test_docx_rejected_with_korean_error():
     file = _make_file("draft.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-docx")
 
-    assert "T-docx" not in THREAD_FILE_CACHE
+    assert STORE.get_cached_file("T-docx") is None
     assert "❌" in say.call_args_list[0][0][0]
     assert "지원하지 않는" in say.call_args_list[0][0][0]
 
@@ -182,7 +188,7 @@ def test_octet_stream_without_known_ext_rejected():
     file = _make_file("binary.bin", "application/octet-stream")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-bin")
 
-    assert "T-bin" not in THREAD_FILE_CACHE
+    assert STORE.get_cached_file("T-bin") is None
     assert "❌" in say.call_args_list[0][0][0]
 
 
@@ -194,7 +200,7 @@ def test_octet_stream_with_hwp_ext_accepted(mock_dl, tmp_path):
     file = _make_file("rfp2.hwp", "application/octet-stream")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-octet-hwp")
 
-    assert THREAD_FILE_CACHE["T-octet-hwp"]["kind"] == "hwp"
+    assert STORE.get_cached_file("T-octet-hwp")["kind"] == "hwp"
     assert "파일 수신" in say.call_args_list[0][0][0]
 
 
@@ -220,7 +226,7 @@ def test_multiple_files_valid_and_invalid(mock_dl, tmp_path):
     say, _, _ = _invoke_handler(_make_payload(files), thread_ts="T-multi")
 
     # Last accepted file wins in cache (b.pdf overwrites a.hwp)
-    assert THREAD_FILE_CACHE["T-multi"]["name"] == "b.pdf"
+    assert STORE.get_cached_file("T-multi")["name"] == "b.pdf"
 
     say_texts = [call[0][0] for call in say.call_args_list]
     acks = [t for t in say_texts if "파일 수신" in t]
@@ -245,9 +251,9 @@ def test_thread_file_cache_isolated_per_thread(mock_dl, tmp_path):
     _invoke_handler(_make_payload([f1]), thread_ts="T-thread-A")
     _invoke_handler(_make_payload([f2]), thread_ts="T-thread-B")
 
-    assert THREAD_FILE_CACHE["T-thread-A"]["kind"] == "hwp"
-    assert THREAD_FILE_CACHE["T-thread-B"]["kind"] == "pdf"
-    assert THREAD_FILE_CACHE["T-thread-A"]["name"] != THREAD_FILE_CACHE["T-thread-B"]["name"]
+    assert STORE.get_cached_file("T-thread-A")["kind"] == "hwp"
+    assert STORE.get_cached_file("T-thread-B")["kind"] == "pdf"
+    assert STORE.get_cached_file("T-thread-A")["name"] != STORE.get_cached_file("T-thread-B")["name"]
 
 
 @patch("listeners.assistant.agent_run")
@@ -398,12 +404,11 @@ def test_cached_hwp_uses_hwp_path_source_kind():
 
 
 def test_no_cached_file_means_no_note_injected():
-    """Regression guard: when THREAD_FILE_CACHE is empty for this thread,
+    """Regression guard: when the store has no cached file for this thread,
     agent_run gets the user_text as-is (the existing test_no_files_calls_agent_run
     already covers this path; this is just to make the contract explicit)."""
-    from listeners.assistant import THREAD_FILE_CACHE
-    THREAD_FILE_CACHE.pop("T_no_file", None)
-    assert THREAD_FILE_CACHE.get("T_no_file") is None
+    STORE.clear_thread("T_no_file")
+    assert STORE.get_cached_file("T_no_file") is None
 
 
 # ---------------------------------------------------------------------------
@@ -428,8 +433,8 @@ def test_file_with_text_invokes_agent_run(mock_agent, mock_dl, tmp_path):
     )
 
     # File cached
-    assert "T-file-text" in THREAD_FILE_CACHE
-    assert THREAD_FILE_CACHE["T-file-text"]["kind"] == "hwpx"
+    assert STORE.get_cached_file("T-file-text") is not None
+    assert STORE.get_cached_file("T-file-text")["kind"] == "hwpx"
 
     # agent_run WAS called with the user's text (with cached file note prepended)
     mock_agent.assert_called_once()
@@ -456,5 +461,5 @@ def test_file_without_text_does_not_invoke_agent_run(mock_agent, mock_dl, tmp_pa
     file = _make_file("rfp.hwpx", "application/octet-stream", size=51200)
     _invoke_handler(_make_payload([file], text=""), thread_ts="T-file-only")
 
-    assert "T-file-only" in THREAD_FILE_CACHE
+    assert STORE.get_cached_file("T-file-only") is not None
     mock_agent.assert_not_called()

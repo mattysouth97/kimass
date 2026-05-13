@@ -1,8 +1,10 @@
 """Tests for the agentic loop: tool calls feed back into the conversation."""
 
+import pytest
 from unittest.mock import patch, MagicMock
 
-from services.agent import run, THREAD_HISTORY, MAX_ITERATIONS
+from services.agent import run, MAX_ITERATIONS
+from services.thread_state import STORE, InMemoryThreadStateStore
 
 
 def _text_block(text: str):
@@ -28,8 +30,12 @@ def _response(stop_reason: str, blocks):
     return r
 
 
-def setup_function(_fn):
-    THREAD_HISTORY.clear()
+@pytest.fixture(autouse=True)
+def _reset_store_between_tests():
+    if isinstance(STORE, InMemoryThreadStateStore):
+        STORE._history.clear()
+        STORE._files.clear()
+    yield
 
 
 @patch("services.agent.notion")
@@ -113,7 +119,7 @@ def test_loop_short_circuits_on_ask_user_question(mock_client, mock_notion):
     mock_notion.create_page.assert_not_called()
     mock_notion.append_blocks.assert_not_called()
     # History must include a synthetic tool_result so the next turn isn't orphaned.
-    persisted = THREAD_HISTORY["T1"]
+    persisted = STORE.get_history("T1")
     last_user_msg = [m for m in persisted if m["role"] == "user"][-1]
     assert isinstance(last_user_msg["content"], list)
     assert last_user_msg["content"][0]["tool_use_id"] == "ask1"
@@ -143,7 +149,7 @@ def test_loop_ask_user_question_emits_placeholders_for_sibling_tools(mock_client
     # notion.search was NOT executed (short-circuited).
     mock_notion.search.assert_not_called()
     # But both tool_use ids must have paired tool_results in history.
-    persisted = THREAD_HISTORY["T1"]
+    persisted = STORE.get_history("T1")
     last_user_msg = [m for m in persisted if m["role"] == "user"][-1]
     ids_in_history = {r["tool_use_id"] for r in last_user_msg["content"]}
     assert ids_in_history == {"search1", "ask1"}

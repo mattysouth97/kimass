@@ -14,13 +14,10 @@ import requests
 from slack_bolt import Assistant
 
 from services.agent import run as agent_run
+from services.thread_state import STORE
 
 _MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 _ALLOWED_HOSTS = {"files.slack.com"}
-
-
-# Per-thread file cache: thread_ts -> {path, name, kind, size_kb}
-THREAD_FILE_CACHE: dict[str, dict] = {}
 
 # Supported RFP file extensions (extension is the deciding signal, not MIME)
 _SUPPORTED_EXTENSIONS = {
@@ -181,12 +178,12 @@ def register_assistant(app):
                     try:
                         dest = _download_file(file)
                         size_kb = round(file.get("size", 0) / 1024, 1)
-                        THREAD_FILE_CACHE[thread_ts] = {
+                        STORE.set_cached_file(thread_ts, {
                             "path": str(dest),
                             "name": file["name"],
                             "kind": kind,
                             "size_kb": size_kb,
-                        }
+                        })
                         downloaded.append((file, size_kb))
                     except Exception as dl_err:
                         logger.exception(f"파일 다운로드 오류 ({file.get('name')}): {dl_err}")
@@ -221,7 +218,7 @@ def register_assistant(app):
             # exists (the file_intake handler caches the path but agent.run()
             # is a separate code path) and asks the user for the file path
             # again — creating the upload→ack→draft→ask-for-path loop.
-            cached_file = THREAD_FILE_CACHE.get(thread_ts)
+            cached_file = STORE.get_cached_file(thread_ts)
             if cached_file:
                 user_text = _format_uploaded_file_note(cached_file) + user_text
 
