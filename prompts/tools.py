@@ -276,15 +276,16 @@ _RFP_TOOLS = [
         "description": "한국어 RFP(제안요청서) 파일 또는 텍스트를 파싱하여 구조화된 필드(사업명, 발주기관, 예산, "
                        "요구사항, 평가기준 등)를 추출합니다. "
                        "사용자가 RFP 파일을 업로드하거나 제안서 작성을 요청할 때 가장 먼저 호출해야 합니다. "
+                       "PDF 파일도 지원합니다 — source_kind='pdf_path'로 호출하면 텍스트 추출 후 필드 인식이 가능합니다. "
                        "반환값은 compose_hwpx_draft의 intake 인자로 그대로 사용합니다. "
-                       "source_kind은 파일 형식에 따라 'hwp_path', 'hwpx_path', 'raw_text' 중 하나를 선택하세요.",
+                       "source_kind은 파일 형식에 따라 'hwp_path', 'hwpx_path', 'pdf_path', 'raw_text' 중 하나를 선택하세요.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "source_kind": {
                     "type": "string",
-                    "enum": ["hwp_path", "hwpx_path", "raw_text"],
-                    "description": "RFP 소스 유형: 'hwp_path'(HWP 파일 경로), 'hwpx_path'(HWPX 파일 경로), 'raw_text'(직접 입력한 텍스트).",
+                    "enum": ["hwp_path", "hwpx_path", "pdf_path", "raw_text"],
+                    "description": "RFP 소스 유형: 'hwp_path'(HWP 파일 경로), 'hwpx_path'(HWPX 파일 경로), 'pdf_path'(PDF 파일 경로), 'raw_text'(직접 입력한 텍스트).",
                 },
                 "source_value": {
                     "type": "string",

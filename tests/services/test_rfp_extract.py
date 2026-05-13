@@ -273,6 +273,39 @@ class TestHwpPathBranch:
 
 
 # ---------------------------------------------------------------------------
+# pdf_path branch
+# ---------------------------------------------------------------------------
+
+class TestPdfPathBranch:
+    @patch("services.rfp_extract.subprocess.run")
+    def test_extract_rfp_pdf_path_calls_extract_pdf_script(self, mock_run, tmp_path):
+        pdf = tmp_path / "rfp.pdf"
+        pdf.write_bytes(b"%PDF-1.4 fake")
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout='{"text": "발주처: 한국해양교통안전공단\\n제출 기한: 2026년 6월 30일"}',
+            stderr="",
+        )
+        with patch("services.rfp_extract._validate_intake_path", return_value=pdf):
+            from services.rfp_extract import extract_rfp
+            result = extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+        assert "한국해양교통안전공단" in result["full_text"]
+        call_argv = mock_run.call_args[0][0]
+        assert any("extract_pdf.py" in arg for arg in call_argv)
+
+    @patch("services.rfp_extract.subprocess.run")
+    def test_extract_rfp_pdf_path_raises_on_subprocess_failure(self, mock_run, tmp_path):
+        pdf = tmp_path / "rfp.pdf"
+        pdf.write_bytes(b"corrupt")
+        mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="extract_pdf crashed")
+        with patch("services.rfp_extract._validate_intake_path", return_value=pdf):
+            from services.rfp_extract import extract_rfp
+            with pytest.raises(RuntimeError, match="PDF 추출 실패"):
+                extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+
+# ---------------------------------------------------------------------------
 # Section detection edge cases
 # ---------------------------------------------------------------------------
 

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Literal
@@ -73,13 +74,13 @@ _HEADING_RE = re.compile(
 
 def extract_rfp(
     source_value: "str | bytes",
-    source_kind: Literal["hwp_path", "hwpx_path", "raw_text"],
+    source_kind: Literal["hwp_path", "hwpx_path", "pdf_path", "raw_text"],
 ) -> dict:
     """Extract structured information from an RFP document.
 
     Args:
         source_value: File path string or raw text string depending on source_kind.
-        source_kind: One of 'hwp_path', 'hwpx_path', or 'raw_text'.
+        source_kind: One of 'hwp_path', 'hwpx_path', 'pdf_path', or 'raw_text'.
 
     Returns:
         dict with keys:
@@ -98,6 +99,21 @@ def extract_rfp(
     elif source_kind == "hwpx_path":
         path = _validate_intake_path(str(source_value))
         full_text = hwpx_runner.text_extract(path, format="plain")
+    elif source_kind == "pdf_path":
+        path = _validate_intake_path(str(source_value))
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(PROPOSE_SCRIPTS_DIR / "extract_pdf.py"),
+                str(path),
+            ],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=120,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"PDF 추출 실패: {result.stderr[:200]}")
+        parsed = json.loads(result.stdout)
+        full_text = parsed.get("text", "")
     elif source_kind == "hwp_path":
         path = _validate_intake_path(str(source_value))
         full_text = _run_extract_hwp(str(path))

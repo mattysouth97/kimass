@@ -76,8 +76,8 @@ def _format_uploaded_file_note(cached: dict) -> str:
         )
     elif kind == "pdf":
         hint = (
-            f"`compose_hwpx_draft` 호출 시 intake의 rfp_path를 '{path}'로 지정하세요. "
-            "PDF는 파이프라인 내부에서 자동 추출됩니다."
+            f"`extract_rfp(source_kind='pdf_path', source_value='{path}')`를 호출해 "
+            "파일을 분석하세요. PDF 텍스트가 추출되어 요약·발주처/예산/마감 자동 인식이 가능합니다."
         )
     elif kind == "raw_text":
         hint = (

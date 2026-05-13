@@ -378,18 +378,18 @@ def test_cached_hwpx_prepends_extract_rfp_hint_to_agent_run():
     assert "파일 경로를 다시 묻지 마세요" in note
 
 
-def test_cached_pdf_routes_to_compose_hwpx_intake():
-    """PDFs use a different path: compose_hwpx_draft handles the PDF extraction
-    inside the propose_pipeline (not extract_rfp), so the note should point
-    Claude at compose_hwpx_draft.intake.rfp_path."""
+def test_cached_pdf_routes_to_extract_rfp():
+    """PDFs now route through extract_rfp(source_kind='pdf_path') so Claude can
+    summarise or parse the file inline without going through the full compose pipeline."""
     from listeners.assistant import _format_uploaded_file_note
 
     cached = {"path": "C:/tmp/r.pdf", "name": "r.pdf", "kind": "pdf", "size_kb": 1.0}
     note = _format_uploaded_file_note(cached)
 
-    assert "compose_hwpx_draft" in note
-    assert "rfp_path" in note
+    assert "extract_rfp" in note
+    assert "pdf_path" in note
     assert "C:/tmp/r.pdf" in note
+    assert "compose_hwpx_draft" not in note
 
 
 def test_cached_hwp_uses_hwp_path_source_kind():
