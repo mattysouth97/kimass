@@ -96,14 +96,14 @@ def _anthropic_web_search(query: str, max_results: int, locale: str) -> list[dic
         )
     except anthropic.RateLimitError as e:
         raise anthropic.RateLimitError(
-            f"Anthropic rate limit during web_search", response=e.response, body=e.body
-        ) from None
+            f"web_search 실패 (rate limit): {e}", response=e.response, body=e.body
+        ) from e
     except anthropic.APIStatusError as e:
         raise anthropic.APIStatusError(
-            f"Anthropic API error {e.status_code} during web_search",
+            f"web_search 실패 (API 오류): {e}",
             response=e.response,
             body=e.body,
-        ) from None
+        ) from e
 
     results: list[dict] = []
     for block in message.content:

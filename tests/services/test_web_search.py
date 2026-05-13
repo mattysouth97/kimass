@@ -324,3 +324,53 @@ def test_no_exa_key_raises_immediately(mock_anthropic, monkeypatch):
 
     # Must mention it — helps the on-call engineer know what to fix
     assert "EXA_API_KEY" in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# Exception chain: original message preserved + __cause__ set (Phase 4 audit fix)
+# ---------------------------------------------------------------------------
+
+@patch("services.web_search._anthropic_client")
+def test_rate_limit_preserves_original_message_and_chain(mock_anthropic, monkeypatch):
+    """The re-raised RateLimitError must include the original detail AND chain to it."""
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+
+    original = anthropic_mod.RateLimitError(
+        "rate_limit_exceeded: you've reached the per-minute cap",
+        response=MagicMock(status_code=429, headers={}),
+        body={"error": {"type": "rate_limit_error"}},
+    )
+    mock_anthropic.messages.create.side_effect = original
+
+    with pytest.raises(anthropic_mod.RateLimitError) as exc_info:
+        ws._anthropic_web_search(query="에너지 효율", max_results=5, locale="ko-KR")
+
+    err = exc_info.value
+    err_str = str(err)
+    # Original detail surfaced in the new message
+    assert "per-minute cap" in err_str or "rate_limit_exceeded" in err_str
+    # Chain preserved — __cause__ points at the original
+    assert err.__cause__ is original
+
+
+@patch("services.web_search._anthropic_client")
+def test_api_status_error_preserves_original_message_and_chain(mock_anthropic, monkeypatch):
+    """The re-raised APIStatusError must include the original detail AND chain to it."""
+    monkeypatch.delenv("EXA_API_KEY", raising=False)
+
+    original = anthropic_mod.APIStatusError(
+        "server error 503: service unavailable",
+        response=MagicMock(status_code=503, headers={}),
+        body={"error": {"type": "api_error"}},
+    )
+    mock_anthropic.messages.create.side_effect = original
+
+    with pytest.raises(anthropic_mod.APIStatusError) as exc_info:
+        ws._anthropic_web_search(query="에너지 효율", max_results=5, locale="ko-KR")
+
+    err = exc_info.value
+    err_str = str(err)
+    # Original detail surfaced in the new message
+    assert "503" in err_str or "service unavailable" in err_str
+    # Chain preserved — __cause__ points at the original
+    assert err.__cause__ is original
