@@ -6,7 +6,9 @@ loop until Claude produces a plain text response (stop_reason='end_turn')
 or we hit the iteration cap.
 """
 
+import logging
 import os
+import time
 from anthropic import Anthropic
 
 from prompts.system_kr import SYSTEM_PROMPT_KR
@@ -14,6 +16,7 @@ from prompts.tools import NOTION_TOOLS
 from services import notion, g2b
 import json
 
+_log = logging.getLogger("kimbiseo.agent")
 _client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
 
 MODEL = "claude-sonnet-4-5"
@@ -46,6 +49,8 @@ def run(user_text: str, thread_ts: str) -> str:
     Loops up to MAX_ITERATIONS, executing tool_use blocks each iteration.
     On the final iteration `tools` is dropped so Claude must produce text.
     """
+    run_started = time.perf_counter()
+    _log.info(f"agent.run START thread={thread_ts[:10]}… text={user_text[:60]!r}")
     history = THREAD_HISTORY.get(thread_ts, [])
     messages = list(history) + [{"role": "user", "content": user_text}]
 
@@ -61,7 +66,10 @@ def run(user_text: str, thread_ts: str) -> str:
         if not is_last:
             kwargs["tools"] = NOTION_TOOLS
 
+        anthropic_started = time.perf_counter()
         resp = _client.messages.create(**kwargs)
+        anthropic_ms = (time.perf_counter() - anthropic_started) * 1000
+        _log.info(f"  iter={iteration} anthropic={anthropic_ms:.0f}ms stop={resp.stop_reason}")
         messages.append({"role": "assistant", "content": resp.content})
         final_resp = resp
 
@@ -97,6 +105,8 @@ def run(user_text: str, thread_ts: str) -> str:
         messages.append({"role": "user", "content": tool_results})
 
     THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
+    total_ms = (time.perf_counter() - run_started) * 1000
+    _log.info(f"agent.run END thread={thread_ts[:10]}… total={total_ms:.0f}ms")
     return _extract_text(final_resp.content)
 
 
@@ -128,14 +138,19 @@ def _execute_tool(tool_use_block) -> dict:
             "is_error": True,
         }
 
+    started = time.perf_counter()
     try:
         result = handler(tool_use_block.input)
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        _log.info(f"    tool {name} OK in {elapsed_ms:.0f}ms")
         return {
             "type": "tool_result",
             "tool_use_id": tool_use_id,
             "content": json.dumps(result, ensure_ascii=False, default=str),
         }
     except Exception as e:
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        _log.warning(f"    tool {name} FAILED in {elapsed_ms:.0f}ms: {type(e).__name__}: {e}")
         return {
             "type": "tool_result",
             "tool_use_id": tool_use_id,
