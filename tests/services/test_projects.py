@@ -1,7 +1,9 @@
 """Unit tests for services/projects.py business logic."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from unittest.mock import MagicMock, patch
+
+KST_TZ = timezone(timedelta(hours=9))
 
 import pytest
 
@@ -174,3 +176,55 @@ def test_trigger_sync_rejects_non_owner(mock_notion):
 
     assert out["status"] == "rejected"
     assert "담당자" in out["message"]
+
+
+@patch("services.projects.notion")
+@patch("services.projects.slack")
+def test_run_friday_cycle_skips_recently_synced(mock_slack, mock_notion):
+    """Projects with 마지막 업데이트 within 5 days of today are skipped."""
+    today = datetime(2026, 5, 15, 16, 0, tzinfo=KST_TZ)
+
+    mock_notion.db_query_projects.return_value = [
+        {"id": "p1", "제목": "P1", "담당자": {"id": "U1", "name": "민수"},
+         "단계": "🟢 진행 중", "진행상황": "🟢 정상", "마지막 업데이트": "2026-05-01", "url": ""},
+        {"id": "p2", "제목": "P2", "담당자": {"id": "U1", "name": "민수"},
+         "단계": "🟢 진행 중", "진행상황": "🟢 정상", "마지막 업데이트": "2026-05-12", "url": ""},
+    ]
+    mock_slack.send_dm.return_value = {"ts": "1", "channel": "D1"}
+
+    from services.projects import run_friday_cycle
+    summary = run_friday_cycle(client=MagicMock(), now=today)
+
+    assert summary["dms_sent"] == 1
+    assert summary["projects_skipped_recent"] == 1
+    text = mock_slack.send_dm.call_args.kwargs["text"]
+    assert "P1" in text
+    assert "P2" not in text
+
+
+@patch("services.projects.notion")
+@patch("services.projects.slack")
+def test_post_weekly_digest_summarizes_by_health(mock_slack, mock_notion):
+    mock_notion.db_query_projects.return_value = [
+        {"id": "a", "제목": "A", "단계": "🟢 진행 중", "진행상황": "🟢 정상", "담당자": None, "마지막 업데이트": "", "url": ""},
+        {"id": "b", "제목": "B", "단계": "🟢 진행 중", "진행상황": "🟡 지연", "담당자": None, "마지막 업데이트": "", "url": ""},
+        {"id": "c", "제목": "C", "단계": "🟢 진행 중", "진행상황": "🔴 위험", "담당자": None, "마지막 업데이트": "", "url": ""},
+        {"id": "d", "제목": "D", "단계": "✅ 완료",    "진행상황": "🟢 정상", "담당자": None, "마지막 업데이트": "", "url": ""},
+    ]
+    mock_slack.post_to_channel.return_value = {"ts": "9"}
+
+    from services.projects import post_weekly_digest
+    out = post_weekly_digest(client=MagicMock(), channel="#projects-weekly")
+
+    assert out["posted"] is True
+    text = mock_slack.post_to_channel.call_args.kwargs["text"]
+    assert "총 3개" in text
+    assert "정상: 1" in text
+    assert "지연: 1" in text
+    assert "위험: 1" in text
+
+
+def test_post_weekly_digest_returns_skipped_when_channel_unset():
+    from services.projects import post_weekly_digest
+    out = post_weekly_digest(client=MagicMock(), channel=None)
+    assert out == {"posted": False, "reason": "channel_not_configured"}

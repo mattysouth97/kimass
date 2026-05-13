@@ -166,3 +166,117 @@ def trigger_sync(client: Any, invoking_user_id: str, project_name: str) -> dict:
         "dm_ts": dm["ts"],
     }
     return {"status": "dispatched", "message": "전체 동기화 DM을 보냈습니다."}
+
+
+_FRIDAY_SKIP_DAYS = 5
+
+
+def _is_recently_synced(last_update_iso: str, now: datetime) -> bool:
+    if not last_update_iso:
+        return False
+    try:
+        last = datetime.fromisoformat(last_update_iso)
+    except ValueError:
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=KST)
+    delta = now.astimezone(KST) - last.astimezone(KST)
+    return delta < timedelta(days=_FRIDAY_SKIP_DAYS)
+
+
+def run_friday_cycle(client: Any, now: datetime | None = None) -> dict:
+    """Iterate active projects, group by 담당자, send consolidated DMs.
+
+    Skips projects with `마지막 업데이트` within the last 5 days.
+    Returns {dms_sent, projects_skipped_recent, projects_no_owner}.
+    """
+    now = now or datetime.now(KST)
+    projects = notion.db_query_projects(
+        filter={
+            "or": [
+                {"property": "단계", "select": {"equals": "🟢 진행 중"}},
+                {"property": "단계", "select": {"equals": "🟡 보류"}},
+            ],
+        },
+        limit=200,
+    )
+
+    by_owner: dict = {}
+    skipped_recent = 0
+    no_owner = 0
+    for p in projects:
+        if _is_recently_synced(p.get("마지막 업데이트", ""), now):
+            skipped_recent += 1
+            continue
+        owner = p.get("담당자")
+        if not owner or not owner.get("id"):
+            no_owner += 1
+            continue
+        by_owner.setdefault(owner["id"], []).append(p)
+
+    dms_sent = 0
+    for owner_id, owner_projects in by_owner.items():
+        text = _compose_consolidated_dm(owner_projects)
+        slack.send_dm(client=client, user_id=owner_id, text=text, blocks=None)
+        dms_sent += 1
+
+    return {
+        "dms_sent": dms_sent,
+        "projects_skipped_recent": skipped_recent,
+        "projects_no_owner": no_owner,
+    }
+
+
+def _compose_consolidated_dm(projects: list) -> str:
+    lines = ["이번 주 프로젝트 업데이트 요청드립니다."]
+    for p in projects:
+        lines.append(f"\n▸ *{p['제목']}* ({p.get('단계','?')} / {p.get('진행상황','?')})")
+        lines.append(f"  · 마지막 업데이트: {p.get('마지막 업데이트', '없음')}")
+        lines.append(f"  · {_FRIDAY_QUESTIONS}")
+    return "\n".join(lines)
+
+
+def post_weekly_digest(client: Any, channel: str | None) -> dict:
+    """Compose and post the Friday 17:00 portfolio summary.
+
+    If `channel` is falsy (env var unset), return without posting.
+    """
+    if not channel:
+        return {"posted": False, "reason": "channel_not_configured"}
+
+    projects = notion.db_query_projects(
+        filter={
+            "or": [
+                {"property": "단계", "select": {"equals": "🟢 진행 중"}},
+                {"property": "단계", "select": {"equals": "🟡 보류"}},
+            ],
+        },
+        limit=200,
+    )
+    _active_stages = {"🟢 진행 중", "🟡 보류"}
+    active_projects = [p for p in projects if p.get("단계", "") in _active_stages]
+    counts = {"🟢 정상": 0, "🟡 지연": 0, "🔴 위험": 0}
+    flagged: list = []
+    for p in active_projects:
+        h = p.get("진행상황", "")
+        if h in counts:
+            counts[h] += 1
+        if h in ("🟡 지연", "🔴 위험"):
+            flagged.append(p)
+
+    today = datetime.now(KST).strftime("%Y-%m-%d")
+    lines = [
+        f"📊 *이번 주 프로젝트 현황* ({today})",
+        f"총 {len(active_projects)}개 활성 프로젝트",
+        f"  🟢 정상: {counts['🟢 정상']}",
+        f"  🟡 지연: {counts['🟡 지연']}",
+        f"  🔴 위험: {counts['🔴 위험']}",
+    ]
+    if flagged:
+        lines.append("")
+        for f in flagged:
+            lines.append(f"  • {f.get('진행상황','?')} {f['제목']}")
+
+    text = "\n".join(lines)
+    slack.post_to_channel(client=client, channel=channel, text=text, blocks=None)
+    return {"posted": True}
