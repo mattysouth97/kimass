@@ -176,6 +176,34 @@ _LEGACY_TOOLS = [
         },
     },
     {
+        "name": "delegate_to_manus",
+        "description": "경쟁사 발굴이나 정부 과제 검색을 Manus에 위임합니다. "
+                       "Manus가 자율적으로 깊이 있는 조사를 수행하고 결과를 Notion에 기록합니다. "
+                       "사용자가 '경쟁사 조사', '시장 분석', '정부 과제 검색', '입찰 가능 과제 찾기' 등 "
+                       "단순 web_search보다 깊은 조사가 필요한 작업을 요청할 때 사용하세요. "
+                       "반환값에 manus_task_id와 status_url이 포함되며, 결과는 Manus가 Notion에 기록한 뒤 "
+                       "notion_query_database로 조회할 수 있습니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "task_type": {
+                    "type": "string",
+                    "enum": ["competitor_research", "government_task_search", "general"],
+                    "description": "작업 유형. competitor_research=경쟁사 발굴, government_task_search=정부 과제 검색, general=기타.",
+                },
+                "prompt": {
+                    "type": "string",
+                    "description": "Manus에게 전달할 한국어 작업 설명. 구체적인 키워드와 범위를 포함하세요.",
+                },
+                "notion_target_db": {
+                    "type": "string",
+                    "description": "결과를 기록할 Notion 데이터베이스 data_source_id (선택). 비워두면 Manus 기본 위치에 기록.",
+                },
+            },
+            "required": ["task_type", "prompt"],
+        },
+    },
+    {
         "name": "ask_user_question",
         "description": "사용자에게 명확한 답이 필요한 질문을 합니다. "
                        "요청이 모호하거나, 검색 결과 중 어느 것을 선택할지 불분명하거나, "

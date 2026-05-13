@@ -15,7 +15,7 @@ from anthropic import Anthropic
 
 from prompts.agents.planning_agent import PLANNING_AGENT_PROFILE
 from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
-from services import notion, g2b
+from services import notion, g2b, manus
 from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
 import json
@@ -203,6 +203,7 @@ def _build_dispatch(ctx: dict) -> dict[str, Callable]:
         "notion_query_database":         lambda inp: notion.query_database(**inp),
         "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
         "notion_archive_page":           lambda inp: notion.archive_page(**inp),
+        "delegate_to_manus":             lambda inp: manus.delegate_task(**inp),
     }
 
     # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 5 RFP tools.

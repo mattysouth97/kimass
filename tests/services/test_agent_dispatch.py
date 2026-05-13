@@ -251,3 +251,24 @@ def test_dispatch_archive_page(mock_notion):
     mock_notion.archive_page.assert_called_once_with(page_id="abc-123")
     assert result["type"] == "tool_result"
     assert "archived" in result["content"]
+
+
+@patch("services.agent.manus")
+def test_dispatch_delegate_to_manus(mock_manus):
+    mock_manus.delegate_task.return_value = {
+        "manus_task_id": "t1",
+        "status_url": "https://manus.im/t1",
+        "estimated_completion": "2026-05-13T18:00",
+    }
+    dispatch = _make_dispatch()
+
+    result = _execute_tool(
+        _tool_use("delegate_to_manus", {"task_type": "competitor_research", "prompt": "EMS 경쟁사 5곳"}),
+        dispatch,
+    )
+
+    mock_manus.delegate_task.assert_called_once_with(
+        task_type="competitor_research", prompt="EMS 경쟁사 5곳"
+    )
+    assert result["type"] == "tool_result"
+    assert "t1" in result["content"]
