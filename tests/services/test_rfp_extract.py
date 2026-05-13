@@ -1,0 +1,291 @@
+"""
+Unit tests for services/rfp_extract.py
+
+Coverage:
+- raw_text branch: all heuristics run on input string directly
+- hwpx_path branch: delegates to hwpx_runner.text_extract
+- hwp_path branch: subprocess exit 0, exit 2 (manual paste), exit non-zero (RuntimeError)
+- Korean date formats: YYYY-MM-DD, YYYY.MM.DD, YYYY년 MM월 DD일
+- Section detection
+"""
+
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _ok_proc(stdout: str = "", stderr: str = "") -> MagicMock:
+    m = MagicMock()
+    m.returncode = 0
+    m.stdout = stdout
+    m.stderr = stderr
+    return m
+
+
+def _fail_proc(returncode: int, stderr: str = "오류") -> MagicMock:
+    m = MagicMock()
+    m.returncode = returncode
+    m.stdout = ""
+    m.stderr = stderr
+    return m
+
+
+# ---------------------------------------------------------------------------
+# raw_text branch
+# ---------------------------------------------------------------------------
+
+class TestRawTextBranch:
+    def test_full_text_returned_unchanged(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "Ⅰ. 사업 개요\n이 사업은 AI 기반입니다.\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["full_text"] == text
+
+    def test_detects_agency(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "발주기관: 한국정보화진흥원\n마감: 2026-12-31\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert "한국정보화진흥원" in result["detected_fields"]["agency"]
+
+    def test_detects_budget(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "사업규모: 5억원\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert "5억원" in result["detected_fields"]["budget"]
+
+    def test_detects_scope(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "사업범위: AI 기반 분석 플랫폼 구축\n사업규모: 5억원\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert "AI" in result["detected_fields"]["scope"]
+
+    def test_sections_detected_from_roman_numeral_headings(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "Ⅰ. 사업 개요\n개요 내용입니다.\nⅡ. 추진 배경\n배경 내용입니다.\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert len(result["sections"]) >= 2
+        titles = [s["title"] for s in result["sections"]]
+        assert any("사업 개요" in t for t in titles)
+
+    def test_sections_empty_when_no_headings(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "이것은 제목이 없는 텍스트입니다.\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["sections"] == []
+
+    def test_full_rfp_sample(self):
+        from services.rfp_extract import extract_rfp
+
+        text = (
+            "Ⅰ. 사업 개요\n"
+            "이 사업은 ...\n"
+            "발주기관: 한국정보화진흥원\n"
+            "사업범위: AI 기반 분석 플랫폼 구축\n"
+            "마감: 2026-12-31\n"
+            "사업규모: 5억원\n"
+        )
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["full_text"] == text
+        assert result["detected_fields"]["deadline"] == "2026-12-31"
+        assert "한국정보화진흥원" in result["detected_fields"]["agency"]
+        assert "AI" in result["detected_fields"]["scope"]
+        assert "5억원" in result["detected_fields"]["budget"]
+        assert len(result["sections"]) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Korean date format variants
+# ---------------------------------------------------------------------------
+
+class TestKoreanDateFormats:
+    def test_date_format_yyyy_mm_dd(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "마감: 2026-05-13\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["detected_fields"]["deadline"] == "2026-05-13"
+
+    def test_date_format_yyyy_dot_mm_dot_dd(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "제출기한: 2026.05.13\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["detected_fields"]["deadline"] == "2026.05.13"
+
+    def test_date_format_yyyy_korean(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "마감: 2026년 5월 13일\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["detected_fields"]["deadline"] == "2026년 5월 13일"
+
+    def test_deadline_none_when_no_keyword(self):
+        from services.rfp_extract import extract_rfp
+
+        # Date exists but no 마감/제출기한 keyword nearby — should NOT be captured
+        text = "이 사업은 2026-05-13에 시작합니다.\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["detected_fields"]["deadline"] is None
+
+
+# ---------------------------------------------------------------------------
+# hwpx_path branch
+# ---------------------------------------------------------------------------
+
+class TestHwpxPathBranch:
+    @patch("services.rfp_extract.hwpx_runner")
+    def test_calls_text_extract(self, mock_hwpx):
+        from services.rfp_extract import extract_rfp
+
+        mock_hwpx.text_extract.return_value = "발주기관: KISTEP\n제출기한: 2026.06.30\n"
+        result = extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
+        mock_hwpx.text_extract.assert_called_once()
+
+    @patch("services.rfp_extract.hwpx_runner")
+    def test_text_extract_called_with_path_and_plain_format(self, mock_hwpx):
+        from services.rfp_extract import extract_rfp
+
+        mock_hwpx.text_extract.return_value = "발주기관: KISTEP\n"
+        extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
+        call_kwargs = mock_hwpx.text_extract.call_args
+        # format="plain" must be passed
+        assert call_kwargs[1].get("format") == "plain" or (
+            len(call_kwargs[0]) > 1 and call_kwargs[0][1] == "plain"
+        )
+
+    @patch("services.rfp_extract.hwpx_runner")
+    def test_deadline_extracted_from_hwpx_text(self, mock_hwpx):
+        from services.rfp_extract import extract_rfp
+
+        mock_hwpx.text_extract.return_value = "발주기관: KISTEP\n제출기한: 2026.06.30\n"
+        result = extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
+        assert result["detected_fields"]["deadline"] == "2026.06.30"
+
+    @patch("services.rfp_extract.hwpx_runner")
+    def test_full_text_returned(self, mock_hwpx):
+        from services.rfp_extract import extract_rfp
+
+        mock_hwpx.text_extract.return_value = "본문입니다.\n"
+        result = extract_rfp("/tmp/test.hwpx", source_kind="hwpx_path")
+        assert result["full_text"] == "본문입니다.\n"
+
+
+# ---------------------------------------------------------------------------
+# hwp_path branch
+# ---------------------------------------------------------------------------
+
+class TestHwpPathBranch:
+    @patch("services.rfp_extract.subprocess.run")
+    def test_exit_2_returns_manual_paste_sentinel(self, mock_run):
+        from services.rfp_extract import extract_rfp
+
+        mock_run.return_value = _fail_proc(returncode=2, stderr="needs manual paste")
+        result = extract_rfp("/tmp/test.hwp", source_kind="hwp_path")
+        assert result == {
+            "requires_manual_paste": True,
+            "full_text": "",
+            "sections": [],
+            "detected_fields": {},
+        }
+
+    @patch("services.rfp_extract.subprocess.run")
+    def test_nonzero_exit_raises_runtime_error(self, mock_run):
+        from services.rfp_extract import extract_rfp
+
+        mock_run.return_value = _fail_proc(returncode=1, stderr="처리 불가")
+        with pytest.raises(RuntimeError, match="RFP 추출 실패"):
+            extract_rfp("/tmp/test.hwp", source_kind="hwp_path")
+
+    @patch("services.rfp_extract.subprocess.run")
+    def test_exit_0_reads_json_and_returns_text(self, mock_run, tmp_path):
+        from services.rfp_extract import extract_rfp
+
+        hwp_path = tmp_path / "doc.hwp"
+        hwp_path.touch()
+        out_json = hwp_path.with_suffix(".extract.json")
+        out_json.write_text(
+            json.dumps({"text": "발주기관: 국토부\n마감: 2026-09-01\n"}),
+            encoding="utf-8",
+        )
+        mock_run.return_value = _ok_proc()
+        result = extract_rfp(str(hwp_path), source_kind="hwp_path")
+        assert result["full_text"] == "발주기관: 국토부\n마감: 2026-09-01\n"
+        assert result["detected_fields"]["deadline"] == "2026-09-01"
+
+    @patch("services.rfp_extract.subprocess.run")
+    def test_subprocess_called_with_encoding_utf8(self, mock_run, tmp_path):
+        from services.rfp_extract import extract_rfp
+
+        hwp_path = tmp_path / "doc.hwp"
+        hwp_path.touch()
+        out_json = hwp_path.with_suffix(".extract.json")
+        out_json.write_text(json.dumps({"text": ""}), encoding="utf-8")
+        mock_run.return_value = _ok_proc()
+        extract_rfp(str(hwp_path), source_kind="hwp_path")
+        _, kwargs = mock_run.call_args
+        assert kwargs.get("encoding") == "utf-8"
+        assert kwargs.get("errors") == "replace"
+
+    @patch("services.rfp_extract.subprocess.run")
+    def test_subprocess_called_with_capture_output(self, mock_run, tmp_path):
+        from services.rfp_extract import extract_rfp
+
+        hwp_path = tmp_path / "doc.hwp"
+        hwp_path.touch()
+        out_json = hwp_path.with_suffix(".extract.json")
+        out_json.write_text(json.dumps({"text": ""}), encoding="utf-8")
+        mock_run.return_value = _ok_proc()
+        extract_rfp(str(hwp_path), source_kind="hwp_path")
+        _, kwargs = mock_run.call_args
+        assert kwargs.get("capture_output") is True
+
+
+# ---------------------------------------------------------------------------
+# Section detection edge cases
+# ---------------------------------------------------------------------------
+
+class TestSectionDetection:
+    def test_arabic_numeral_headings(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "1. 목적\n목적 내용.\n2. 범위\n범위 내용.\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert len(result["sections"]) == 2
+
+    def test_bracket_headings(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "[목적]\n이 사업의 목적은...\n[제출]\n제출 방법은...\n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert len(result["sections"]) == 2
+
+    def test_section_content_is_stripped(self):
+        from services.rfp_extract import extract_rfp
+
+        text = "1. 개요\n   공백이 포함된 내용입니다.   \n"
+        result = extract_rfp(text, source_kind="raw_text")
+        assert result["sections"][0]["content"] == "공백이 포함된 내용입니다."
+
+
+# ---------------------------------------------------------------------------
+# Invalid source_kind
+# ---------------------------------------------------------------------------
+
+class TestInvalidSourceKind:
+    def test_raises_value_error(self):
+        from services.rfp_extract import extract_rfp
+
+        with pytest.raises(ValueError):
+            extract_rfp("some text", source_kind="unknown_kind")  # type: ignore[arg-type]
