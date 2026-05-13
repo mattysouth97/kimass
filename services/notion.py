@@ -445,14 +445,25 @@ def _build_property_payload(name: str, value):
     """Convert a Python value to a Notion property update payload.
 
     Property type is determined by name (the 프로젝트 DB schema is fixed).
+    Raises TypeError on invalid input types — prevents silent data corruption
+    when a string is passed where a list is expected (Python would otherwise
+    iterate the string character-by-character).
     """
     if name in ("단계", "진행상황"):
+        if not isinstance(value, str):
+            raise TypeError(f"{name}은 문자열이어야 합니다. 받은 값: {type(value).__name__}")
         return {"select": {"name": value}}
     if name == "마지막 업데이트":
+        if not isinstance(value, str):
+            raise TypeError(f"{name}은 날짜 문자열(YYYY-MM-DD)이어야 합니다. 받은 값: {type(value).__name__}")
         return {"date": {"start": value}}
     if name == "기여자":
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"{name}은 사용자 ID 리스트여야 합니다. 받은 값: {type(value).__name__}")
         return {"people": [{"id": uid} for uid in value]}
     if name == "의존 프로젝트":
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"{name}은 페이지 ID 리스트여야 합니다. 받은 값: {type(value).__name__}")
         return {"relation": [{"id": pid} for pid in value]}
     raise ValueError(f"내부 오류: 알 수 없는 속성 이름 {name!r}")
 

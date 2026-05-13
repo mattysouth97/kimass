@@ -126,3 +126,12 @@ def test_update_project_properties_rejects_unknown_property():
 
     with pytest.raises(ValueError, match="허용되지 않는 속성"):
         update_project_properties(page_id="page-1", props={"제목": "새 제목"})
+
+
+def test_update_project_properties_rejects_string_where_list_expected():
+    """A caller passing a string instead of a list for 기여자 must error loudly,
+    not silently iterate characters."""
+    from services.notion import update_project_properties
+
+    with pytest.raises(TypeError, match="리스트여야 합니다"):
+        update_project_properties(page_id="page-1", props={"기여자": "U001"})
