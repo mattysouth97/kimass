@@ -43,6 +43,7 @@ Notion 사용 가이드:
 - 속성 변경: notion_update_page_properties로 페이지의 속성을 업데이트하세요. 데이터 소스 스키마에 존재하는 속성만 수정 가능 — Claude가 직접 적절한 속성·값을 판단하세요. 스키마에 없는 속성은 silently skip됩니다.
 - 새 페이지: notion_create_page로 부모 페이지 아래 새 페이지를 만드세요.
 - 페이지 본문에 내용 추가: notion_append_blocks로 마크다운 내용을 추가하세요.
+- 페이지 보관 처리(삭제): notion_archive_page로 페이지를 아카이브하세요. Notion API는 hard-delete를 제공하지 않으며, 보관된 페이지는 30일 이내에 사용자가 Notion UI에서 복구할 수 있습니다.
 
 응답할 때 항상 출처 페이지의 URL을 인용하세요. 마지막 수정일이 오래된 경우 freshness_note를 그대로 전달하세요."""
 
