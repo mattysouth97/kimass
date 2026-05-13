@@ -85,3 +85,92 @@ def test_read_project_brief_returns_korean_summary(mock_notion):
     assert "2026-05-10" in brief
     assert "https://notion.so/p-lucia" in brief
     assert "계약 협상 마무리 단계" in brief
+
+
+@patch("services.projects.notion")
+def test_safe_update_property_writes_when_no_override(mock_notion):
+    mock_notion.db_query_projects.return_value = [{
+        "id": "p1", "단계": "🟢 진행 중", "진행상황": "🟢 정상", "담당자": None,
+        "제목": "X", "url": "", "마지막 업데이트": "",
+    }]
+    from services.projects import safe_update_property, BOT_PROPERTY_STATE
+
+    BOT_PROPERTY_STATE.clear()
+    BOT_PROPERTY_STATE[("p1", "진행상황")] = "🟢 정상"
+
+    wrote = safe_update_property("p1", "진행상황", "🟡 지연")
+    assert wrote is True
+    mock_notion.update_project_properties.assert_called_once_with(
+        page_id="p1", props={"진행상황": "🟡 지연"}
+    )
+    assert BOT_PROPERTY_STATE[("p1", "진행상황")] == "🟡 지연"
+
+
+@patch("services.projects.notion")
+def test_safe_update_property_detects_human_override(mock_notion):
+    """Current value differs from both last_bot_write AND new_value → human override."""
+    mock_notion.db_query_projects.return_value = [{
+        "id": "p1", "단계": "🟢 진행 중", "진행상황": "🔴 위험",
+        "담당자": None, "제목": "X", "url": "", "마지막 업데이트": "",
+    }]
+    from services.projects import safe_update_property, BOT_PROPERTY_STATE
+
+    BOT_PROPERTY_STATE.clear()
+    BOT_PROPERTY_STATE[("p1", "진행상황")] = "🟢 정상"
+
+    wrote = safe_update_property("p1", "진행상황", "🟡 지연")
+    assert wrote is False
+    mock_notion.update_project_properties.assert_not_called()
+
+
+@patch("services.projects.notion")
+@patch("services.projects.slack")
+def test_trigger_sync_dms_owner_with_four_questions(mock_slack, mock_notion):
+    mock_notion.db_query_projects.return_value = [{
+        "id": "p-lucia",
+        "제목": "프로젝트 Lucia",
+        "단계": "🟢 진행 중",
+        "진행상황": "🟢 정상",
+        "담당자": {"id": "U1", "name": "김민수"},
+        "마지막 업데이트": "2026-05-06",
+        "url": "https://..../p-lucia",
+    }]
+    fake_client = MagicMock()
+    mock_slack.send_dm.return_value = {"ts": "1.1", "channel": "D1"}
+
+    from services.projects import trigger_sync
+    out = trigger_sync(
+        client=fake_client,
+        invoking_user_id="U1",
+        project_name="Lucia",
+    )
+
+    assert out["status"] == "dispatched"
+    mock_slack.send_dm.assert_called_once()
+    dm_kwargs = mock_slack.send_dm.call_args.kwargs
+    assert dm_kwargs["user_id"] == "U1"
+    text = dm_kwargs["text"]
+    assert "프로젝트 Lucia" in text
+    assert "이번 주 진전" in text
+    assert "막힌 부분" in text
+    assert "다음 주 계획" in text
+
+
+@patch("services.projects.notion")
+def test_trigger_sync_rejects_non_owner(mock_notion):
+    mock_notion.db_query_projects.return_value = [{
+        "id": "p-lucia",
+        "제목": "프로젝트 Lucia",
+        "담당자": {"id": "U1", "name": "김민수"},
+        "단계": "🟢 진행 중", "진행상황": "🟢 정상", "마지막 업데이트": "", "url": "",
+    }]
+
+    from services.projects import trigger_sync
+    out = trigger_sync(
+        client=MagicMock(),
+        invoking_user_id="U999",
+        project_name="Lucia",
+    )
+
+    assert out["status"] == "rejected"
+    assert "담당자" in out["message"]
