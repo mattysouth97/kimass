@@ -75,7 +75,7 @@ def register_assistant(app):
             logger.exception(f"thread_started 핸들러 오류: {e}")
 
     @assistant.user_message
-    def handle_user_message(payload, set_status, say, logger, context):
+    def handle_user_message(payload, set_status, say, logger, context, client):
         try:
             thread_ts = context.get("thread_ts") or payload.get("thread_ts") or payload.get("ts", "")
             files = payload.get("files") or []
@@ -119,7 +119,12 @@ def register_assistant(app):
             set_status("생각 중…")
             user_text = payload.get("text", "")
 
-            answer = agent_run(user_text=user_text, thread_ts=thread_ts)
+            answer = agent_run(
+                user_text=user_text,
+                thread_ts=thread_ts,
+                channel_id=payload.get("channel") or context.get("channel_id"),  # payload primary; Bolt's assistant context lacks channel_id on these events
+                slack_client=client,
+            )
             say(answer or "응답을 생성하지 못했습니다.")
         except Exception as e:
             logger.exception(f"user_message 핸들러 오류: {e}")

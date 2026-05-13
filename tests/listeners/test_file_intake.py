@@ -32,6 +32,7 @@ def _invoke_handler(payload: dict, *, thread_ts: str = "1234567890.000100"):
     say = MagicMock()
     set_status = MagicMock()
     logger = MagicMock()
+    client = MagicMock()
     context = {"thread_ts": thread_ts}
 
     # Capture the handler registered on the assistant object
@@ -52,7 +53,7 @@ def _invoke_handler(payload: dict, *, thread_ts: str = "1234567890.000100"):
         register_assistant(_FakeApp())
 
     handler = captured["handler"]
-    handler(payload=payload, set_status=set_status, say=say, logger=logger, context=context)
+    handler(payload=payload, set_status=set_status, say=say, logger=logger, context=context, client=client)
     return say, set_status, logger
 
 

@@ -9,11 +9,13 @@ or we hit the iteration cap.
 import logging
 import os
 import time
+from typing import Callable
 from anthropic import Anthropic
 
 from prompts.system_kr import SYSTEM_PROMPT_KR
 from prompts.tools import NOTION_TOOLS
 from services import notion, g2b
+from services.run_budget import RunBudget
 import json
 
 _log = logging.getLogger("kimbiseo.agent")
@@ -43,14 +45,34 @@ def _extract_text(content_blocks) -> str:
     return "".join(parts).strip()
 
 
-def run(user_text: str, thread_ts: str) -> str:
+def run(
+    user_text: str,
+    thread_ts: str,
+    channel_id: str | None = None,
+    slack_client=None,
+) -> str:
     """Handle one user message in the given Slack thread.
 
     Loops up to MAX_ITERATIONS, executing tool_use blocks each iteration.
     On the final iteration `tools` is dropped so Claude must produce text.
+
+    Args:
+        user_text: The user's message text.
+        thread_ts: Slack thread timestamp (used as history key).
+        channel_id: Slack channel ID; required for channel-aware tools.
+        slack_client: slack_sdk.WebClient instance; required for channel-aware tools.
     """
     run_started = time.perf_counter()
     _log.info(f"agent.run START thread={thread_ts[:10]}… text={user_text[:60]!r}")
+
+    ctx = {
+        "thread_ts": thread_ts,
+        "channel_id": channel_id,
+        "slack_client": slack_client,
+        "budget": RunBudget(),
+    }
+    dispatch = _build_dispatch(ctx)
+
     history = THREAD_HISTORY.get(thread_ts, [])
     messages = list(history) + [{"role": "user", "content": user_text}]
 
@@ -101,7 +123,7 @@ def run(user_text: str, thread_ts: str) -> str:
             THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
             return ask_blocks[0].input["question"]
 
-        tool_results = [_execute_tool(b) for b in tool_blocks]
+        tool_results = [_execute_tool(b, dispatch) for b in tool_blocks]
         messages.append({"role": "user", "content": tool_results})
 
     THREAD_HISTORY[thread_ts] = messages[-MAX_HISTORY:]
@@ -110,25 +132,101 @@ def run(user_text: str, thread_ts: str) -> str:
     return _extract_text(final_resp.content)
 
 
-_TOOL_DISPATCH = {
-    "notion_search":                 lambda inp: notion.search(**inp),
-    "notion_read_page":              lambda inp: notion.read_page(**inp),
-    "notion_create_page":            lambda inp: notion.create_page(**inp),
-    "notion_append_blocks":          lambda inp: notion.append_blocks(**inp),
-    "g2b_search_bids":               lambda inp: g2b.search_bids(**inp),
-    "notion_query_database":         lambda inp: notion.query_database(**inp),
-    "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
-}
+def _raising_stub(name: str) -> Callable:
+    """Return a callable that raises RuntimeError when invoked.
+
+    Used for channel-aware tools when channel_id or slack_client is absent
+    from ctx. Raises immediately on call (not on construction) so that
+    _build_dispatch() can always construct a complete dispatch dict.
+    """
+    def _raise(*args, **kwargs):
+        raise RuntimeError(
+            f"{name} requires channel_id in ctx; "
+            "use _build_dispatch(ctx) with a valid channel_id, not None"
+        )
+    return _raise
 
 
-def _execute_tool(tool_use_block) -> dict:
+def _build_dispatch(ctx: dict) -> dict[str, Callable]:
+    """Build the tool dispatch dict for this run.
+
+    Pure tools (no channel context needed) are always wired.
+    Channel-aware tools are wired when ctx contains both channel_id and
+    slack_client; otherwise a raising stub is registered so dispatch lookup
+    always succeeds but the tool raises on invocation.
+
+    The ask_user_question tool is handled by the short-circuit in run() —
+    it is NOT added to this dispatch.
+    """
+    channel_id = ctx.get("channel_id")
+    thread_ts = ctx.get("thread_ts")
+    slack_client = ctx.get("slack_client")
+
+    # Pure tools (no ctx needed) — always wired
+    dispatch: dict[str, Callable] = {
+        "notion_search":                 lambda inp: notion.search(**inp),
+        "notion_read_page":              lambda inp: notion.read_page(**inp),
+        "notion_create_page":            lambda inp: notion.create_page(**inp),
+        "notion_append_blocks":          lambda inp: notion.append_blocks(**inp),
+        "g2b_search_bids":               lambda inp: g2b.search_bids(**inp),
+        "notion_query_database":         lambda inp: notion.query_database(**inp),
+        "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
+    }
+
+    # Add RFP-mode tools only when registered (KIMBISEO_ENABLE_RFP_MODE=1)
+    if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1":
+        from services import web_search as _web_search_mod
+        from services import slack_history as _slack_history_mod
+        from services import rfp_extract as _rfp_extract_mod
+        from services import propose_pipeline as _propose_pipeline_mod
+        from services import slack_upload as _slack_upload_mod
+
+        dispatch["web_search"] = lambda inp: _web_search_mod.web_search(**inp)
+
+        dispatch["extract_rfp"] = lambda inp: _rfp_extract_mod.extract_rfp(**inp)
+
+        dispatch["compose_hwpx_draft"] = (
+            lambda inp: _propose_pipeline_mod.compose_hwp_draft(
+                intake=inp.get("intake", inp), ctx=ctx
+            )
+        )
+
+        # Channel-aware tools: wire raising stubs if channel_id or slack_client absent
+        if channel_id and slack_client is not None:
+            # Capture channel_id/thread_ts/slack_client in closure variables
+            _ch = channel_id
+            _ts = thread_ts
+            _wc = slack_client
+
+            dispatch["slack_search_history"] = (
+                lambda inp: _slack_history_mod.search_thread_history(
+                    client=_wc, **inp
+                )
+            )
+            dispatch["upload_hwpx_to_thread"] = (
+                lambda inp: _slack_upload_mod.upload_hwpx_to_thread(
+                    channel=_ch,
+                    thread_ts=_ts,
+                    hwpx_path=inp["hwpx_path"],
+                    title=inp.get("title"),
+                    client=_wc,
+                )
+            )
+        else:
+            dispatch["slack_search_history"] = _raising_stub("slack_search_history")
+            dispatch["upload_hwpx_to_thread"] = _raising_stub("upload_hwpx_to_thread")
+
+    return dispatch
+
+
+def _execute_tool(tool_use_block, dispatch: dict) -> dict:
     """Run one tool_use block, return a tool_result block payload.
 
     Errors are captured as tool_result with is_error=True so Claude can
     apologize or retry instead of crashing the loop."""
     name = tool_use_block.name
     tool_use_id = tool_use_block.id
-    handler = _TOOL_DISPATCH.get(name)
+    handler = dispatch.get(name)
 
     if handler is None:
         return {

@@ -61,7 +61,12 @@ def handle_mention(event, say, logger):
             say("안녕하세요, 무엇을 도와드릴까요?")
             return
         thread_ts = event.get("thread_ts") or event.get("ts", "")
-        say(agent_run(user_text=text, thread_ts=thread_ts))
+        say(agent_run(
+            user_text=text,
+            thread_ts=thread_ts,
+            channel_id=event.get("channel"),
+            slack_client=app.client,
+        ))
     except Exception as e:
         logger.exception(f"app_mention 핸들러 오류: {e}")
         say("죄송합니다, 처리 중 오류가 발생했습니다.")
