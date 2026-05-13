@@ -68,31 +68,80 @@ _G2B_SECTION = """## g2b 워크플로우
 
 _RFP_SECTION = """## RFP→HWPX 워크플로우
 
-RFP 제안서 자동 작성 도구 사용 규칙:
-- 사용자가 제안서 작성, RFP 분석, 입찰 제안 초안 등을 요청할 때 아래 3단계 순서를 따르세요.
+### RFP 모드 자동 감지 기준
 
-**1단계 — extract_rfp**: RFP 파일 또는 텍스트를 파싱하여 구조화된 정보를 추출합니다.
+다음 조건을 모두 또는 일부 충족하면 RFP 모드 흐름으로 전환하세요:
+- 사용자 메시지에 **제안서 / RFP / 입찰 / 공고 / 사업기획** 키워드가 포함됨
+- AND 다음 중 하나:
+  • `.hwp` 또는 `.hwpx` 파일이 첨부됨
+  • 마감 기한 표현(마감 / 제출 기한 / 2026년 등)이 포함된 긴 한국어 텍스트가 전달됨
+
+위 조건에 해당하지 않는 일반 질의는 일반 응답 흐름을 유지하세요.
+
+---
+
+### 명확화 질문 (2~3개 — compose_hwpx_draft 호출 전 필수)
+
+RFP 모드가 감지되면 즉시 도구를 호출하지 말고, ask_user_question으로 아래 항목을 순서대로 확인하세요:
+
+1. **발주처 또는 사업명** — 어느 기관의 어떤 사업인지 (예: "○○공단 건물에너지관리시스템 구축")
+2. **제출 기한** — 입찰 마감일 또는 제안서 제출 기한 (예: "2026-06-30 18:00")
+3. **예상 예산 또는 입찰 금액** — 사업 규모 파악용 (예: "약 3억 원", "미상이면 미상으로 답변 가능")
+
+세 항목을 모두 얻은 뒤 9단계 파이프라인을 시작하세요. 사용자가 일부 항목을 생략했을 경우, 해당 항목만 추가로 질문하고 진행합니다.
+
+---
+
+### 자료 검색 경로 기준
+
+**내부 자료 (Internal)** — 아래 도구로 수집:
+- `notion_search`, `notion_query_database` — 유사 제안서, 수행 실적, 회사 역량, 과거 단가 이력
+- `slack_search_history` — 관련 프로젝트 대화, 팀 내 견적·기술 논의
+
+**외부 자료 (External)** — 아래 도구로 수집:
+- `web_search` — 경쟁사 현황, 외부 사례, 산업 동향, 관련 기술 기준
+- `g2b_search_bids` — 유사 정부 입찰 이력, 낙찰가 참고, 동일 기관 과거 공고
+
+---
+
+### 9단계 파이프라인
+
+| 단계 | 도구 / 액션 | 설명 |
+|------|------------|------|
+| 1 | **extract_rfp** | 사용자 RFP 파일 또는 텍스트 수신 및 구조화 |
+| 2 | **ask_user_question** (2~3회) | 발주처·기한·예산 명확화 |
+| 3 | `notion_search`, `notion_query_database` | 내부 자료 검색 (유사 제안서·역량·단가) |
+| 4 | `web_search`, `g2b_search_bids` | 외부 자료 검색 (경쟁사·산업 동향·유사 공고) |
+| 5 | `slack_search_history` | 슬랙 과거 대화 검색 (팀 논의·견적) |
+| 6 | **compose_hwpx_draft** | 수집된 자료로 제안서 초안 작성 (~25~30분) |
+| 7 | 자동 검증 게이트 | HWPX 유효성 검증 (업로드 전 자동 실행) |
+| 8 | **upload_hwpx_to_thread** | 완성된 HWPX를 현재 슬랙 스레드에 업로드 |
+| 9 | (선택) Notion KB 백업 | 작성된 초안을 Notion에 보관 — Task 12 |
+
+---
+
+### 각 단계 세부 지침
+
+**1단계 — extract_rfp**:
 - 사용자가 HWP/HWPX 파일 경로를 제공하면 source_kind='hwp_path' 또는 'hwpx_path'를 사용합니다.
 - 텍스트로 직접 붙여넣은 경우 source_kind='raw_text'를 사용합니다.
 - RFP 파일이나 내용 없이 "제안서 만들어줘"라고만 하면, ask_user_question으로 RFP 파일 경로 또는 내용을 먼저 요청하세요.
 
-**2단계 — compose_hwpx_draft**: extract_rfp 결과(intake)를 전달하여 제안서 초안을 작성합니다.
+**6단계 — compose_hwpx_draft**:
 - 반드시 extract_rfp를 먼저 실행한 뒤 그 반환값을 intake에 전달하세요.
 - 파이프라인은 약 25~30분 소요됩니다. 호출 전에 사용자에게 "제안서 작성에 약 25~30분이 소요됩니다. 완료되면 알려드리겠습니다."라고 안내하세요.
 - KIMBISEO_COMPANY_DECK_PATH 환경변수가 설정되지 않아 파이프라인이 중단되면, ask_user_question으로 회사 소개서 파일 경로를 사용자에게 요청하세요.
 - ProposePipelineNeedsInputError 예외가 발생하면 ask_user_question으로 부족한 정보를 사용자에게 요청한 뒤 다시 시도하세요.
 
-**3단계 — upload_hwpx_to_thread**: compose_hwpx_draft가 반환한 HWPX 경로를 현재 Slack 스레드에 업로드합니다.
+**8단계 — upload_hwpx_to_thread**:
 - hwpx_path에 compose_hwpx_draft 반환 경로를 그대로 전달하세요.
 - title은 한국어 파일명(예: '○○공단_BEMS_제안서_초안.hwpx')으로 지정하세요.
 
-**보조 도구 — web_search / slack_search_history**:
-- 두 도구는 compose_hwpx_draft 파이프라인 내부에서 자동으로 활용됩니다.
-- 사용자가 직접 "최신 BEMS 정책 검색해줘", "지난 제안서 관련 대화 찾아줘" 등을 요청할 때도 직접 호출할 수 있습니다.
+---
 
 예시 흐름:
-사용자: "이 RFP로 제안서 만들어줘" + 파일 경로 전달
-김비서: extract_rfp 호출 → "제안서 작성을 시작합니다. 약 25~30분 소요됩니다." → compose_hwpx_draft 호출 → upload_hwpx_to_thread 호출 → "제안서 초안이 완성되었습니다. 파일을 확인해 주세요." """
+사용자: "이 RFP로 제안서 만들어줘" + .hwpx 파일 첨부
+김비서: ask_user_question (발주처) → ask_user_question (제출 기한) → ask_user_question (예산) → extract_rfp 호출 → notion_search·web_search·slack_search_history → "제안서 작성을 시작합니다. 약 25~30분 소요됩니다." → compose_hwpx_draft 호출 → upload_hwpx_to_thread 호출 → "제안서 초안이 완성되었습니다. 파일을 확인해 주세요." """
 
 _FOOTER = """## 출처 표기 규칙
 

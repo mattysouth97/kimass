@@ -634,3 +634,30 @@ class TestComposeReturnsExpectedShape:
                 result = compose_hwp_draft(intake, ctx=ctx)
 
         assert "제안서" in result["summary_md"]
+
+
+# ---------------------------------------------------------------------------
+# Test 11: test_missing_references_dir_raises_runtime_error
+# ---------------------------------------------------------------------------
+
+class TestMissingReferencesDirRaisesRuntimeError:
+    def test_missing_references_dir_raises_runtime_error(self, tmp_path):
+        """KIMBISEO_ENABLE_RFP_MODE=1 + non-existent KIMBISEO_PROPOSE_REFERENCES_DIR
+        → RuntimeError with Korean message on first compose_hwp_draft invocation."""
+        missing = Path("/nonexistent/path/references/12345_task11")
+        intake = _full_intake()
+        ctx = _make_ctx(tmp_path)
+
+        with patch.dict(os.environ, {
+            "KIMBISEO_ENABLE_RFP_MODE": "1",
+            "KIMBISEO_COMPANY_DECK_PATH": "deck.pptx",
+        }):
+            with patch.object(_mod, "REFERENCES_DIR", missing):
+                with pytest.raises(RuntimeError) as exc_info:
+                    compose_hwp_draft(intake, ctx=ctx)
+
+        msg = str(exc_info.value)
+        assert "KIMBISEO_PROPOSE_REFERENCES_DIR가 존재하지 않거나 읽을 수 없습니다" in msg
+        assert ".env 또는 환경 변수를 확인하세요" in msg
+        # Must NOT be a ProposePipelineNeedsInputError (that's user-recoverable)
+        assert not isinstance(exc_info.value, ProposePipelineNeedsInputError)
