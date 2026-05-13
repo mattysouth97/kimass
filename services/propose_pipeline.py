@@ -25,6 +25,7 @@ from pathlib import Path
 from anthropic import Anthropic
 
 from services import hwpx_runner
+from services import notion_kb
 
 _log = logging.getLogger("kimbiseo.propose_pipeline")
 
@@ -627,9 +628,18 @@ def compose_hwp_draft(intake: dict, *, ctx: dict) -> dict:
     budget.check("compose")
     phase_timings["compose_ms"] = int((time.perf_counter() - t6) * 1000)
 
-    return {
+    result = {
         "hwpx_path": str(hwpx_path),
         "summary_md": _build_summary(rfp, outline),
         "unsourced_ratio": unsourced_ratio,
         "phase_timings_ms": phase_timings,
     }
+
+    # Best-effort Notion KB backup — must not crash the pipeline
+    try:
+        result["notion_backup_url"] = notion_kb.record_draft(intake, result)
+    except Exception as _kb_exc:  # noqa: BLE001
+        _log.warning("notion_kb.record_draft 예외 (파이프라인 계속): %s", _kb_exc)
+        result["notion_backup_url"] = None
+
+    return result
