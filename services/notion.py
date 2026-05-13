@@ -484,3 +484,68 @@ def update_project_properties(page_id: str, props: dict) -> dict:
     payload = {name: _build_property_payload(name, value) for name, value in props.items()}
     _client.pages.update(page_id=page_id, properties=payload)
     return {"updated_props": list(props.keys())}
+
+
+def _section_block_ids(page_id: str, heading_text: str) -> tuple:
+    """Find the heading block matching heading_text and return (heading_id,
+    child_block_ids, children_markdown) where children are all blocks between
+    the heading and the next heading_2/heading_3 (or end of page).
+
+    Heading match is plain-text equality after stripping. Emoji preserved.
+    Raises RuntimeError if heading not found.
+    """
+    blocks = _fetch_children_paginated(page_id)
+    heading_id = None
+    children: list[str] = []
+    children_md: list[str] = []
+    in_section = False
+    needle = heading_text.strip()
+
+    for block in blocks:
+        btype = block.get("type", "")
+        if btype in ("heading_2", "heading_3"):
+            text = _rich_text_to_plain(block.get(btype, {}).get("rich_text", [])).strip()
+            if not in_section and text == needle:
+                heading_id = block["id"]
+                in_section = True
+                continue
+            if in_section:
+                break    # next heading — section ends
+        if in_section:
+            children.append(block["id"])
+            renderer = _BLOCK_RENDERERS.get(btype)
+            if renderer:
+                children_md.append(renderer(block.get(btype, {})))
+
+    if heading_id is None:
+        raise RuntimeError(f"섹션을 찾지 못했습니다: {heading_text!r}")
+
+    return heading_id, children, children_md
+
+
+def append_to_section(page_id: str, heading_text: str, markdown: str) -> dict:
+    """Append markdown blocks immediately after the last block of the named section."""
+    heading_id, children, _ = _section_block_ids(page_id, heading_text)
+    new_blocks = _markdown_to_blocks(markdown)
+    if not new_blocks:
+        return {"appended_block_count": 0}
+
+    after = children[-1] if children else heading_id
+    resp = _client.blocks.children.append(
+        block_id=page_id,
+        children=new_blocks,
+        after=after,
+    )
+    return {"appended_block_count": len(resp.get("results", []))}
+
+
+def clear_section(page_id: str, heading_text: str) -> dict:
+    """Delete every block between the heading and the next heading.
+
+    Returns {cleared_block_count, snapshot} — snapshot is the markdown of the
+    deleted blocks (one string per block) for paste-back recovery.
+    """
+    _heading_id, children, children_md = _section_block_ids(page_id, heading_text)
+    for cid in children:
+        _client.blocks.delete(block_id=cid)
+    return {"cleared_block_count": len(children), "snapshot": children_md}

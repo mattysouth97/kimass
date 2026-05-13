@@ -135,3 +135,87 @@ def test_update_project_properties_rejects_string_where_list_expected():
 
     with pytest.raises(TypeError, match="리스트여야 합니다"):
         update_project_properties(page_id="page-1", props={"기여자": "U001"})
+
+
+def _heading_block(text: str, level: int = 2, block_id: str = "h-1"):
+    return {
+        "id": block_id,
+        "type": f"heading_{level}",
+        f"heading_{level}": {"rich_text": [{"plain_text": text}]},
+    }
+
+
+def _paragraph_block(text: str, block_id: str = "p-1"):
+    return {
+        "id": block_id,
+        "type": "paragraph",
+        "paragraph": {"rich_text": [{"plain_text": text}]},
+    }
+
+
+@patch("services.notion._client")
+def test_append_to_section_finds_heading_and_appends_after_last_child(mock_client):
+    """Page body:
+        ## 📥 이번 주 받은 업데이트   ← target
+        existing entry
+        ## 📝 업데이트 로그            ← stop here
+        log entry
+    """
+    mock_client.blocks.children.list.return_value = {
+        "results": [
+            _heading_block("📥 이번 주 받은 업데이트", block_id="h-rcv"),
+            _paragraph_block("existing entry",          block_id="p-rcv-1"),
+            _heading_block("📝 업데이트 로그",            block_id="h-log"),
+            _paragraph_block("log entry",                block_id="p-log-1"),
+        ],
+        "has_more": False,
+    }
+    mock_client.blocks.children.append.return_value = {"results": [{"id": "p-new"}]}
+
+    from services.notion import append_to_section
+
+    out = append_to_section(
+        page_id="page-1",
+        heading_text="📥 이번 주 받은 업데이트",
+        markdown=">>> [@u, 5/14] new submission",
+    )
+
+    assert out["appended_block_count"] == 1
+    append_kwargs = mock_client.blocks.children.append.call_args.kwargs
+    assert append_kwargs["block_id"] == "page-1"
+    assert append_kwargs.get("after") == "p-rcv-1"
+
+
+@patch("services.notion._client")
+def test_append_to_section_raises_when_heading_missing(mock_client):
+    mock_client.blocks.children.list.return_value = {
+        "results": [_heading_block("다른 제목")],
+        "has_more": False,
+    }
+
+    from services.notion import append_to_section
+    with pytest.raises(RuntimeError, match="섹션을 찾지 못했습니다"):
+        append_to_section(page_id="page-1", heading_text="📥 이번 주 받은 업데이트", markdown="x")
+
+
+@patch("services.notion._client")
+def test_clear_section_deletes_all_children_until_next_heading(mock_client):
+    mock_client.blocks.children.list.return_value = {
+        "results": [
+            _heading_block("📥 이번 주 받은 업데이트", block_id="h-rcv"),
+            _paragraph_block("entry 1", block_id="p-1"),
+            _paragraph_block("entry 2", block_id="p-2"),
+            _heading_block("📝 업데이트 로그",   block_id="h-log"),
+            _paragraph_block("log",  block_id="p-log"),
+        ],
+        "has_more": False,
+    }
+
+    from services.notion import clear_section
+    out = clear_section(page_id="page-1", heading_text="📥 이번 주 받은 업데이트")
+
+    assert out["cleared_block_count"] == 2
+    assert any("entry 1" in s for s in out["snapshot"])
+    assert any("entry 2" in s for s in out["snapshot"])
+    delete_calls = [c.kwargs["block_id"] for c in mock_client.blocks.delete.call_args_list]
+    assert delete_calls == ["p-1", "p-2"]
