@@ -1,0 +1,261 @@
+"""Tests for RFP file-intake logic in listeners.assistant.handle_user_message."""
+
+import os
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from listeners.assistant import THREAD_FILE_CACHE, _accept_file, register_assistant
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _make_file(name: str, mimetype: str, size: int = 20480, file_id: str = "F001") -> dict:
+    return {
+        "id": file_id,
+        "name": name,
+        "mimetype": mimetype,
+        "size": size,
+        "url_private_download": f"https://files.slack.com/files/{file_id}/{name}",
+    }
+
+
+def _make_payload(files: list[dict], text: str = "") -> dict:
+    return {"text": text, "files": files, "ts": "1234567890.000100"}
+
+
+def _invoke_handler(payload: dict, *, thread_ts: str = "1234567890.000100"):
+    """Drive handle_user_message through register_assistant with mocked Bolt args."""
+    say = MagicMock()
+    set_status = MagicMock()
+    logger = MagicMock()
+    context = {"thread_ts": thread_ts}
+
+    # Capture the handler registered on the assistant object
+    captured = {}
+
+    class _FakeAssistant:
+        def thread_started(self, fn):
+            return fn
+        def user_message(self, fn):
+            captured["handler"] = fn
+            return fn
+
+    class _FakeApp:
+        def assistant(self, _):
+            pass
+
+    with patch("listeners.assistant.Assistant", return_value=_FakeAssistant()):
+        register_assistant(_FakeApp())
+
+    handler = captured["handler"]
+    handler(payload=payload, set_status=set_status, say=say, logger=logger, context=context)
+    return say, set_status, logger
+
+
+def setup_function(_fn):
+    THREAD_FILE_CACHE.clear()
+
+
+# ---------------------------------------------------------------------------
+# _accept_file unit tests
+# ---------------------------------------------------------------------------
+
+def test_accept_hwp():
+    assert _accept_file({"name": "proposal.hwp", "mimetype": "application/octet-stream"}) == "hwp"
+
+
+def test_accept_hwpx():
+    assert _accept_file({"name": "doc.hwpx", "mimetype": "application/octet-stream"}) == "hwpx"
+
+
+def test_accept_pdf():
+    assert _accept_file({"name": "rfp.pdf", "mimetype": "application/pdf"}) == "pdf"
+
+
+def test_accept_txt_with_text_plain():
+    assert _accept_file({"name": "brief.txt", "mimetype": "text/plain"}) == "raw_text"
+
+
+def test_reject_txt_with_octet_stream():
+    assert _accept_file({"name": "brief.txt", "mimetype": "application/octet-stream"}) is None
+
+
+def test_reject_docx():
+    assert _accept_file({"name": "draft.docx", "mimetype": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}) is None
+
+
+def test_reject_octet_stream_no_known_extension():
+    assert _accept_file({"name": "binary.bin", "mimetype": "application/octet-stream"}) is None
+
+
+def test_octet_stream_with_hwp_extension_accepted():
+    """Extension wins over mimetype — Slack often sends .hwp as octet-stream."""
+    assert _accept_file({"name": "rfp.hwp", "mimetype": "application/octet-stream"}) == "hwp"
+
+
+# ---------------------------------------------------------------------------
+# Integration: handle_user_message with mocked download
+# ---------------------------------------------------------------------------
+
+def _mock_download(dest_path: Path):
+    """Patch _download_file to write dummy bytes and return dest_path."""
+    def fake_download(file_dict):
+        dest_path.write_bytes(b"dummy")
+        return dest_path
+    return fake_download
+
+
+@patch("listeners.assistant._download_file")
+def test_hwp_accepted_cached_ack_no_agent(mock_dl, tmp_path):
+    dest = tmp_path / "rfp.hwp"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+
+    file = _make_file("rfp.hwp", "application/octet-stream", size=51200)
+    say, set_status, _ = _invoke_handler(_make_payload([file]), thread_ts="T-hwp")
+
+    # Cache populated
+    assert "T-hwp" in THREAD_FILE_CACHE
+    assert THREAD_FILE_CACHE["T-hwp"]["kind"] == "hwp"
+    assert THREAD_FILE_CACHE["T-hwp"]["name"] == "rfp.hwp"
+
+    # Korean ack sent
+    ack_call = say.call_args_list[0][0][0]
+    assert "📎 파일 수신" in ack_call
+    assert "rfp.hwp" in ack_call
+    assert "50.0KB" in ack_call
+
+    # set_status used the file variant
+    set_status.assert_called_with("📎 파일 처리 중…")
+
+
+@patch("listeners.assistant._download_file")
+def test_hwpx_accepted(mock_dl, tmp_path):
+    dest = tmp_path / "doc.hwpx"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+
+    file = _make_file("doc.hwpx", "application/octet-stream")
+    say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-hwpx")
+
+    assert THREAD_FILE_CACHE["T-hwpx"]["kind"] == "hwpx"
+    assert "파일 수신" in say.call_args_list[0][0][0]
+
+
+@patch("listeners.assistant._download_file")
+def test_pdf_accepted(mock_dl, tmp_path):
+    dest = tmp_path / "rfp.pdf"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+
+    file = _make_file("rfp.pdf", "application/pdf")
+    say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-pdf")
+
+    assert THREAD_FILE_CACHE["T-pdf"]["kind"] == "pdf"
+    assert "파일 수신" in say.call_args_list[0][0][0]
+
+
+@patch("listeners.assistant._download_file")
+def test_txt_small_accepted_as_raw_text(mock_dl, tmp_path):
+    dest = tmp_path / "brief.txt"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+
+    file = _make_file("brief.txt", "text/plain", size=10240)
+    say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-txt")
+
+    assert THREAD_FILE_CACHE["T-txt"]["kind"] == "raw_text"
+    assert "파일 수신" in say.call_args_list[0][0][0]
+
+
+def test_docx_rejected_with_korean_error():
+    file = _make_file("draft.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-docx")
+
+    assert "T-docx" not in THREAD_FILE_CACHE
+    assert "❌" in say.call_args_list[0][0][0]
+    assert "지원하지 않는" in say.call_args_list[0][0][0]
+
+
+def test_octet_stream_without_known_ext_rejected():
+    file = _make_file("binary.bin", "application/octet-stream")
+    say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-bin")
+
+    assert "T-bin" not in THREAD_FILE_CACHE
+    assert "❌" in say.call_args_list[0][0][0]
+
+
+@patch("listeners.assistant._download_file")
+def test_octet_stream_with_hwp_ext_accepted(mock_dl, tmp_path):
+    dest = tmp_path / "rfp2.hwp"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+
+    file = _make_file("rfp2.hwp", "application/octet-stream")
+    say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-octet-hwp")
+
+    assert THREAD_FILE_CACHE["T-octet-hwp"]["kind"] == "hwp"
+    assert "파일 수신" in say.call_args_list[0][0][0]
+
+
+@patch("listeners.assistant._download_file")
+def test_multiple_files_valid_and_invalid(mock_dl, tmp_path):
+    """Valid files are cached + acked; invalid ones produce rejection messages."""
+    dest_hwp = tmp_path / "a.hwp"
+    dest_pdf = tmp_path / "b.pdf"
+
+    def fake_dl(file_dict):
+        name = file_dict["name"]
+        dest = tmp_path / name
+        dest.write_bytes(b"x")
+        return dest
+
+    mock_dl.side_effect = fake_dl
+
+    files = [
+        _make_file("a.hwp", "application/octet-stream", file_id="F001"),
+        _make_file("b.pdf", "application/pdf", file_id="F002"),
+        _make_file("c.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", file_id="F003"),
+    ]
+    say, _, _ = _invoke_handler(_make_payload(files), thread_ts="T-multi")
+
+    # Last accepted file wins in cache (b.pdf overwrites a.hwp)
+    assert THREAD_FILE_CACHE["T-multi"]["name"] == "b.pdf"
+
+    say_texts = [call[0][0] for call in say.call_args_list]
+    acks = [t for t in say_texts if "파일 수신" in t]
+    rejects = [t for t in say_texts if "❌" in t]
+
+    assert len(acks) == 2       # hwp + pdf both acked
+    assert len(rejects) == 1    # docx rejected
+
+
+@patch("listeners.assistant._download_file")
+def test_thread_file_cache_isolated_per_thread(mock_dl, tmp_path):
+    def fake_dl(file_dict):
+        dest = tmp_path / file_dict["name"]
+        dest.write_bytes(b"x")
+        return dest
+
+    mock_dl.side_effect = fake_dl
+
+    f1 = _make_file("first.hwp", "application/octet-stream", file_id="FA")
+    f2 = _make_file("second.pdf", "application/pdf", file_id="FB")
+
+    _invoke_handler(_make_payload([f1]), thread_ts="T-thread-A")
+    _invoke_handler(_make_payload([f2]), thread_ts="T-thread-B")
+
+    assert THREAD_FILE_CACHE["T-thread-A"]["kind"] == "hwp"
+    assert THREAD_FILE_CACHE["T-thread-B"]["kind"] == "pdf"
+    assert THREAD_FILE_CACHE["T-thread-A"]["name"] != THREAD_FILE_CACHE["T-thread-B"]["name"]
+
+
+@patch("listeners.assistant.agent_run")
+def test_no_files_calls_agent_run(mock_run):
+    """Regression: when no files, agent_run must still be called."""
+    mock_run.return_value = "응답"
+    payload = {"text": "안녕", "ts": "1111.0000"}
+    say, set_status, _ = _invoke_handler(payload, thread_ts="T-nofile")
+
+    mock_run.assert_called_once()
+    say.assert_called_once_with("응답")
+    set_status.assert_called_with("생각 중…")

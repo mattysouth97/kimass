@@ -42,7 +42,11 @@ from listeners.assistant import register_assistant
 from services.agent import run as agent_run
 
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s.%(msecs)03d %(levelname)s %(name)s: %(message)s",
+    datefmt="%H:%M:%S",
+)
 
 app = App(token=os.environ["SLACK_BOT_TOKEN"])
 register_assistant(app)
@@ -61,6 +65,20 @@ def handle_mention(event, say, logger):
     except Exception as e:
         logger.exception(f"app_mention 핸들러 오류: {e}")
         say("죄송합니다, 처리 중 오류가 발생했습니다.")
+
+
+@app.event("file_shared")
+def handle_file_shared(event, logger):
+    """Log file_shared events (channels). Actual RFP intake is handled in the
+    Assistant DM flow via handle_user_message."""
+    logger.info(f"file_shared event received: file_id={event.get('file_id')} channel={event.get('channel_id')}")
+
+
+@app.event("message")
+def handle_message_file_share(event, logger):
+    """Log message subtype=file_share events to avoid unhandled-event warnings."""
+    if event.get("subtype") == "file_share":
+        logger.info(f"message file_share event: channel={event.get('channel')} ts={event.get('ts')}")
 
 
 if __name__ == "__main__":
