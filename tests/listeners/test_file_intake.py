@@ -404,3 +404,57 @@ def test_no_cached_file_means_no_note_injected():
     from listeners.assistant import THREAD_FILE_CACHE
     THREAD_FILE_CACHE.pop("T_no_file", None)
     assert THREAD_FILE_CACHE.get("T_no_file") is None
+
+
+# ---------------------------------------------------------------------------
+# File + text in the same message: must call agent_run (was the loop bug)
+# ---------------------------------------------------------------------------
+
+@patch("listeners.assistant._download_file")
+@patch("listeners.assistant.agent_run")
+def test_file_with_text_invokes_agent_run(mock_agent, mock_dl, tmp_path):
+    """When the user uploads a file AND types text in the SAME message,
+    the handler must cache the file AND call agent_run with the text.
+    The previous behavior dropped the text and just acked the file,
+    creating an upload+text → ack → no-response loop."""
+    dest = tmp_path / "rfp.hwpx"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_agent.return_value = "응답 메시지"
+
+    file = _make_file("rfp.hwpx", "application/octet-stream", size=51200)
+    say, _, _ = _invoke_handler(
+        _make_payload([file], text="제안서 초안 작성"),
+        thread_ts="T-file-text",
+    )
+
+    # File cached
+    assert "T-file-text" in THREAD_FILE_CACHE
+    assert THREAD_FILE_CACHE["T-file-text"]["kind"] == "hwpx"
+
+    # agent_run WAS called with the user's text (with cached file note prepended)
+    mock_agent.assert_called_once()
+    call_kwargs = mock_agent.call_args.kwargs
+    assert "제안서 초안 작성" in call_kwargs["user_text"]
+    # The injected note should also be present
+    assert "[시스템 안내]" in call_kwargs["user_text"]
+    assert "rfp.hwpx" in call_kwargs["user_text"]
+
+    # The brief ack was sent, then the agent's response
+    say_args = [c[0][0] for c in say.call_args_list]
+    assert any("📎 파일 수신" in s and "분석을 시작합니다" in s for s in say_args)
+    assert "응답 메시지" in say_args
+
+
+@patch("listeners.assistant._download_file")
+@patch("listeners.assistant.agent_run")
+def test_file_without_text_does_not_invoke_agent_run(mock_agent, mock_dl, tmp_path):
+    """Regression guard: file-only upload (no text) still parks the file
+    and returns without calling agent_run, just like before."""
+    dest = tmp_path / "rfp.hwpx"
+    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+
+    file = _make_file("rfp.hwpx", "application/octet-stream", size=51200)
+    _invoke_handler(_make_payload([file], text=""), thread_ts="T-file-only")
+
+    assert "T-file-only" in THREAD_FILE_CACHE
+    mock_agent.assert_not_called()

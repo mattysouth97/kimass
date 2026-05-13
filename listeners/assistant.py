@@ -162,6 +162,8 @@ def register_assistant(app):
             thread_ts = context.get("thread_ts") or payload.get("thread_ts") or payload.get("ts", "")
             files = payload.get("files") or []
 
+            user_text = payload.get("text", "") or ""
+
             if files:
                 set_status("📎 파일 처리 중…")
                 accepted = []
@@ -174,6 +176,7 @@ def register_assistant(app):
                     else:
                         rejected_names.append(file.get("name", "unknown"))
 
+                downloaded = []
                 for file, kind in accepted:
                     try:
                         dest = _download_file(file)
@@ -184,10 +187,7 @@ def register_assistant(app):
                             "kind": kind,
                             "size_kb": size_kb,
                         }
-                        say(
-                            f"📎 파일 수신: {file['name']} ({size_kb}KB). "
-                            "RFP 분석을 진행하려면 '제안서 초안 작성' 또는 '내용 확인' 등을 말씀해주세요."
-                        )
+                        downloaded.append((file, size_kb))
                     except Exception as dl_err:
                         logger.exception(f"파일 다운로드 오류 ({file.get('name')}): {dl_err}")
                         say("죄송합니다, 파일 다운로드 중 오류가 발생했습니다.")
@@ -195,11 +195,26 @@ def register_assistant(app):
                 for name in rejected_names:
                     say("❌ 지원하지 않는 파일 형식입니다. .hwp, .hwpx, .pdf 또는 텍스트만 받습니다.")
 
-                # Do NOT call agent_run for file-upload turns
-                return
+                # If the user sent ONLY a file (no accompanying caption), park
+                # the file in the cache and prompt for the follow-up command.
+                # If they sent BOTH a file AND text in the same message, ack
+                # briefly and fall through to agent_run with the cached path
+                # injected via _format_uploaded_file_note — otherwise the
+                # user's text gets silently dropped (the bug that made
+                # "upload + 제안서 초안 작성" loop forever).
+                if not user_text.strip():
+                    for file, size_kb in downloaded:
+                        say(
+                            f"📎 파일 수신: {file['name']} ({size_kb}KB). "
+                            "RFP 분석을 진행하려면 '제안서 초안 작성' 또는 "
+                            "'내용 확인' 등을 말씀해주세요."
+                        )
+                    return
+                for file, size_kb in downloaded:
+                    say(f"📎 파일 수신: {file['name']} ({size_kb}KB). 분석을 시작합니다…")
+                # Fall through to agent_run below.
 
             set_status("생각 중…")
-            user_text = payload.get("text", "")
 
             # If a file was uploaded earlier in this thread, surface it to the
             # agent as a system note. Without this, Claude can't know the file
