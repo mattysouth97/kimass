@@ -12,7 +12,6 @@ from anthropic import Anthropic
 from prompts.system_kr import SYSTEM_PROMPT_KR
 from prompts.tools import NOTION_TOOLS
 from services import notion, g2b
-from services import slack as slack_svc
 import json
 
 _client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
@@ -102,28 +101,14 @@ def run(user_text: str, thread_ts: str) -> str:
 
 
 _TOOL_DISPATCH = {
-    "notion_search":                     lambda inp: notion.search(**inp),
-    "notion_read_page":                  lambda inp: notion.read_page(**inp),
-    "notion_create_page":                lambda inp: notion.create_page(**inp),
-    "notion_append_blocks":              lambda inp: notion.append_blocks(**inp),
-    "g2b_search_bids":                   lambda inp: g2b.search_bids(**inp),
-    "notion_db_query_projects":          lambda inp: notion.db_query_projects(**inp),
-    "notion_update_project_properties":  lambda inp: notion.update_project_properties(**inp),
-    "notion_replace_body_section":       lambda inp: notion.replace_body_section(**inp),
-    "notion_append_to_section":          lambda inp: notion.append_to_section(**inp),
-    "notion_clear_section":              lambda inp: notion.clear_section(**inp),
-    "slack_send_dm":                     lambda inp: slack_svc.send_dm(client=_BOLT_CLIENT, **inp),
-    "slack_post_to_channel":             lambda inp: slack_svc.post_to_channel(client=_BOLT_CLIENT, **inp),
+    "notion_search":                 lambda inp: notion.search(**inp),
+    "notion_read_page":              lambda inp: notion.read_page(**inp),
+    "notion_create_page":            lambda inp: notion.create_page(**inp),
+    "notion_append_blocks":          lambda inp: notion.append_blocks(**inp),
+    "g2b_search_bids":               lambda inp: g2b.search_bids(**inp),
+    "notion_query_database":         lambda inp: notion.query_database(**inp),
+    "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
 }
-
-# Set by app.py at boot, before the first agent call.
-_BOLT_CLIENT = None
-
-
-def set_bolt_client(client) -> None:
-    """Called once from app.py to make the Slack WebClient available to Slack tools."""
-    global _BOLT_CLIENT
-    _BOLT_CLIENT = client
 
 
 def _execute_tool(tool_use_block) -> dict:

@@ -353,94 +353,81 @@ def append_blocks(page_id: str, markdown_body: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# KB-capture: 프로젝트 DB query
+# Schema-agnostic database operations.
+# These adapt to whatever Notion schema exists — no fixed property assumptions.
 # ---------------------------------------------------------------------------
 
-def _projects_db_id() -> str:
-    db_id = os.environ.get("NOTION_PROJECTS_DB_ID", "")
-    if not db_id:
-        raise RuntimeError(
-            "NOTION_PROJECTS_DB_ID is not set in .env. "
-            "Run scripts/setup_projects_db.py first."
-        )
-    return db_id
 
+def _resolve_data_source_id(maybe_db_or_ds_id: str) -> str:
+    """Accept either a database_id or data_source_id. Return the data_source_id.
 
-_PROJECT_PROPERTY_RENDERERS = {
-    "title":     lambda p: "".join(part.get("plain_text", "") for part in p.get("title", [])),
-    "rich_text": lambda p: "".join(part.get("plain_text", "") for part in p.get("rich_text", [])),
-    "select":    lambda p: (p.get("select") or {}).get("name", ""),
-    "date":      lambda p: ((p.get("date") or {}).get("start") or ""),
-    "people":    lambda p: (
-        {"id": p["people"][0].get("id", ""), "name": p["people"][0].get("name", "")}
-        if p.get("people") else None
-    ),
-}
-
-
-def _render_project_property(prop: dict):
-    """Render one property dict to a normalized Python value."""
-    ptype = prop.get("type", "")
-    renderer = _PROJECT_PROPERTY_RENDERERS.get(ptype)
-    if renderer is None:
-        return ""
-    return renderer(prop)
-
-
-# Cached after first lookup. Resolved once per process from
-# databases.retrieve(database_id).data_sources[0].id.
-_PROJECTS_DATA_SOURCE_ID: str | None = None
-
-
-def _projects_data_source_id() -> str:
-    """Resolve the data source ID for the 프로젝트 database. Cached for the process.
-
-    Modern Notion API (2024+) routes queries through data_sources, not databases
-    directly; each database has one or more data sources. We use the first.
+    If the argument is a database_id, looks up the first data source's id via
+    databases.retrieve. If it's already a data_source_id, returns it unchanged
+    (verified by trying data_sources.retrieve).
     """
-    global _PROJECTS_DATA_SOURCE_ID
-    if _PROJECTS_DATA_SOURCE_ID is not None:
-        return _PROJECTS_DATA_SOURCE_ID
-    db = _client.databases.retrieve(database_id=_projects_db_id())
+    # Try data_sources.retrieve first — cheaper, no extra fields to fetch.
+    try:
+        _client.data_sources.retrieve(data_source_id=maybe_db_or_ds_id)
+        return maybe_db_or_ds_id
+    except Exception:
+        pass
+    # Fall back to treating it as a database_id.
+    db = _client.databases.retrieve(database_id=maybe_db_or_ds_id)
     sources = db.get("data_sources", [])
     if not sources:
         raise RuntimeError(
-            "프로젝트 데이터베이스에 data_source가 없습니다. "
-            f"DB ID: {_projects_db_id()}"
+            f"데이터베이스 {maybe_db_or_ds_id}에 data_source가 없습니다."
         )
-    _PROJECTS_DATA_SOURCE_ID = sources[0]["id"]
-    return _PROJECTS_DATA_SOURCE_ID
+    return sources[0]["id"]
 
 
-def db_query_projects(filter: dict, limit: int = 10, data_source_id: str | None = None) -> list[dict]:
-    """Query the 프로젝트 database via the data_sources endpoint.
+def query_database(
+    data_source_id: str,
+    filter: dict | None = None,
+    sorts: list | None = None,
+    limit: int = 20,
+) -> list[dict]:
+    """Query any Notion data source generically. No schema assumptions.
 
-    Returns a list of normalized records with keys: id, url, 제목, 단계, 진행상황,
-    담당자, 마지막 업데이트. Missing properties default to "" (or None for 담당자).
-    Pagination drained automatically; limit is a soft cap.
+    Accepts either a `data_source_id` or a `database_id` and resolves transparently.
+    Returns up to `limit` rows. Each row is:
+        {id, url, last_edited_time, properties: {name: rendered_value, ...}}
+
+    Uses the existing `_render_property_value` so all 20+ Notion property types
+    are handled (title, rich_text, number, select, status, multi_select, date,
+    people, relation, checkbox, url, email, formula, rollup, unique_id, etc.).
+    Empty/null values render to "".
+
+    Pagination is drained automatically; `limit` is a soft cap.
     """
-    target = data_source_id or _projects_data_source_id()
+    target = _resolve_data_source_id(data_source_id)
     out: list[dict] = []
-    cursor = None
+    cursor: str | None = None
     while True:
-        kwargs = {"data_source_id": target, "page_size": min(limit, 100)}
+        kwargs: dict = {"data_source_id": target, "page_size": min(max(limit, 1), 100)}
         if filter:
             kwargs["filter"] = filter
+        if sorts:
+            kwargs["sorts"] = sorts
         if cursor:
             kwargs["start_cursor"] = cursor
         resp = _client.data_sources.query(**kwargs)
         for item in resp.get("results", []):
-            props = item.get("properties", {})
-            record = {
-                "id":              item.get("id", ""),
-                "url":             item.get("url", ""),
-                "제목":            _render_project_property(props.get("제목", {})),
-                "단계":            _render_project_property(props.get("단계", {})),
-                "진행상황":        _render_project_property(props.get("진행상황", {})),
-                "담당자":          _render_project_property(props.get("담당자", {})),
-                "마지막 업데이트": _render_project_property(props.get("마지막 업데이트", {})),
-            }
-            out.append(record)
+            props_raw = item.get("properties", {})
+            title = _extract_title(item)
+            properties: dict[str, str] = {}
+            for name, prop in props_raw.items():
+                value = _render_property_value(prop)
+                if value:
+                    properties[name] = value
+            # Title is also surfaced as a top-level convenience.
+            out.append({
+                "id":               item.get("id", ""),
+                "url":              item.get("url", ""),
+                "title":            title,
+                "last_edited_time": item.get("last_edited_time", ""),
+                "properties":       properties,
+            })
             if len(out) >= limit:
                 return out
         if not resp.get("has_more"):
@@ -449,142 +436,99 @@ def db_query_projects(filter: dict, limit: int = 10, data_source_id: str | None 
     return out
 
 
-# ---------------------------------------------------------------------------
-# KB-capture: 프로젝트 DB property update
-# ---------------------------------------------------------------------------
+def _build_typed_property_payload(prop_type: str, value):
+    """Given a Notion property type and a Python value, build the API update payload.
 
-# Only these properties may be written by update_project_properties. The
-# safety boundary from the May 11 spec is preserved for human-owned props
-# (제목, 한 줄 설명, 담당자, 부서, 시작일, 목표 완료일, 마일스톤) — bot must
-# never overwrite those.
-_BOT_WRITABLE_PROJECT_PROPS = frozenset({
-    "단계",
-    "진행상황",
-    "마지막 업데이트",
-    "기여자",
-    "의존 프로젝트",
-})
-
-
-def _build_property_payload(name: str, value):
-    """Convert a Python value to a Notion property update payload.
-
-    Property type is determined by name (the 프로젝트 DB schema is fixed).
-    Raises TypeError on invalid input types — prevents silent data corruption
-    when a string is passed where a list is expected (Python would otherwise
-    iterate the string character-by-character).
+    Handles the common property types. Unknown types raise ValueError so the caller
+    knows to skip them. Strings vs lists are validated where it matters.
     """
-    if name in ("단계", "진행상황"):
+    if prop_type == "title":
         if not isinstance(value, str):
-            raise TypeError(f"{name}은 문자열이어야 합니다. 받은 값: {type(value).__name__}")
+            raise TypeError(f"title은 문자열이어야 합니다. 받은 값: {type(value).__name__}")
+        return {"title": [{"type": "text", "text": {"content": value}}]}
+    if prop_type == "rich_text":
+        if not isinstance(value, str):
+            raise TypeError(f"rich_text는 문자열이어야 합니다.")
+        return {"rich_text": [{"type": "text", "text": {"content": value}}]}
+    if prop_type == "number":
+        if not isinstance(value, (int, float)):
+            raise TypeError(f"number는 숫자여야 합니다.")
+        return {"number": value}
+    if prop_type == "select":
+        if not isinstance(value, str):
+            raise TypeError(f"select는 문자열(옵션 이름)이어야 합니다.")
         return {"select": {"name": value}}
-    if name == "마지막 업데이트":
+    if prop_type == "status":
         if not isinstance(value, str):
-            raise TypeError(f"{name}은 날짜 문자열(YYYY-MM-DD)이어야 합니다. 받은 값: {type(value).__name__}")
-        return {"date": {"start": value}}
-    if name == "기여자":
+            raise TypeError(f"status는 문자열(옵션 이름)이어야 합니다.")
+        return {"status": {"name": value}}
+    if prop_type == "multi_select":
         if not isinstance(value, (list, tuple)):
-            raise TypeError(f"{name}은 사용자 ID 리스트여야 합니다. 받은 값: {type(value).__name__}")
+            raise TypeError(f"multi_select는 옵션 이름 리스트여야 합니다.")
+        return {"multi_select": [{"name": v} for v in value]}
+    if prop_type == "date":
+        # value can be a string (start only) or dict {start, end}
+        if isinstance(value, str):
+            return {"date": {"start": value}}
+        if isinstance(value, dict):
+            payload = {"start": value["start"]}
+            if value.get("end"):
+                payload["end"] = value["end"]
+            return {"date": payload}
+        raise TypeError(f"date는 문자열(start) 또는 {{start, end}} dict여야 합니다.")
+    if prop_type == "people":
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"people은 사용자 ID 리스트여야 합니다.")
         return {"people": [{"id": uid} for uid in value]}
-    if name == "의존 프로젝트":
+    if prop_type == "relation":
         if not isinstance(value, (list, tuple)):
-            raise TypeError(f"{name}은 페이지 ID 리스트여야 합니다. 받은 값: {type(value).__name__}")
+            raise TypeError(f"relation은 페이지 ID 리스트여야 합니다.")
         return {"relation": [{"id": pid} for pid in value]}
-    raise ValueError(f"내부 오류: 알 수 없는 속성 이름 {name!r}")
+    if prop_type == "checkbox":
+        if not isinstance(value, bool):
+            raise TypeError(f"checkbox는 boolean이어야 합니다.")
+        return {"checkbox": value}
+    if prop_type in ("url", "email", "phone_number"):
+        if not isinstance(value, str):
+            raise TypeError(f"{prop_type}은 문자열이어야 합니다.")
+        return {prop_type: value}
+    raise ValueError(f"지원하지 않는 속성 타입: {prop_type!r}")
 
 
-def update_project_properties(page_id: str, props: dict) -> dict:
-    """Update typed properties on a project page.
+def update_page_properties(page_id: str, props: dict) -> dict:
+    """Update any properties on any Notion page generically.
 
-    Only bot-writable properties are allowed; raises ValueError on any other.
-    Returns {"updated_props": [property names that were sent]}.
+    Discovers each property's TYPE by reading the page's parent data source schema,
+    then builds the payload accordingly. No allowlist — Claude decides what to set.
+
+    Returns {"updated": [names...], "skipped": [{"name": ..., "reason": "..."}]}.
+    Properties that don't exist on the data source are skipped (not errors).
+    Type-mismatch errors raise — caller should see a clean message.
     """
-    not_allowed = set(props.keys()) - _BOT_WRITABLE_PROJECT_PROPS
-    if not_allowed:
-        raise ValueError(
-            f"허용되지 않는 속성: {sorted(not_allowed)}. "
-            f"봇은 다음 속성만 쓸 수 있습니다: {sorted(_BOT_WRITABLE_PROJECT_PROPS)}"
-        )
-
-    payload = {name: _build_property_payload(name, value) for name, value in props.items()}
-    _client.pages.update(page_id=page_id, properties=payload)
-    return {"updated_props": list(props.keys())}
-
-
-def _section_block_ids(page_id: str, heading_text: str) -> tuple:
-    """Find the heading block matching heading_text and return (heading_id,
-    child_block_ids, children_markdown) where children are all blocks between
-    the heading and the next heading_2/heading_3 (or end of page).
-
-    Heading match is plain-text equality after stripping. Emoji preserved.
-    Raises RuntimeError if heading not found.
-    """
-    blocks = _fetch_children_paginated(page_id)
-    heading_id = None
-    children: list[str] = []
-    children_md: list[str] = []
-    in_section = False
-    needle = heading_text.strip()
-
-    for block in blocks:
-        btype = block.get("type", "")
-        if btype in ("heading_2", "heading_3"):
-            text = _rich_text_to_plain(block.get(btype, {}).get("rich_text", [])).strip()
-            if not in_section and text == needle:
-                heading_id = block["id"]
-                in_section = True
-                continue
-            if in_section:
-                break    # next heading — section ends
-        if in_section:
-            children.append(block["id"])
-            renderer = _BLOCK_RENDERERS.get(btype)
-            if renderer:
-                children_md.append(renderer(block.get(btype, {})))
-
-    if heading_id is None:
-        raise RuntimeError(f"섹션을 찾지 못했습니다: {heading_text!r}")
-
-    return heading_id, children, children_md
-
-
-def append_to_section(page_id: str, heading_text: str, markdown: str) -> dict:
-    """Append markdown blocks immediately after the last block of the named section."""
-    heading_id, children, _ = _section_block_ids(page_id, heading_text)
-    new_blocks = _markdown_to_blocks(markdown)
-    if not new_blocks:
-        return {"appended_block_count": 0}
-
-    after = children[-1] if children else heading_id
-    resp = _client.blocks.children.append(
-        block_id=page_id,
-        children=new_blocks,
-        after=after,
+    # First, discover the schema. The page is parented either by a data_source
+    # (modern) or a database_id (legacy). We try to find the data source either way.
+    page = _client.pages.retrieve(page_id=page_id)
+    parent = page.get("parent", {})
+    ds_id = parent.get("data_source_id") or _resolve_data_source_id(
+        parent.get("database_id", "")
     )
-    return {"appended_block_count": len(resp.get("results", []))}
+    ds = _client.data_sources.retrieve(data_source_id=ds_id)
+    schema = ds.get("properties", {})
 
+    payload: dict = {}
+    skipped: list[dict] = []
+    for name, value in props.items():
+        spec = schema.get(name)
+        if not spec:
+            skipped.append({"name": name, "reason": "존재하지 않는 속성"})
+            continue
+        ptype = spec.get("type", "")
+        try:
+            payload[name] = _build_typed_property_payload(ptype, value)
+        except (TypeError, ValueError) as e:
+            skipped.append({"name": name, "reason": str(e)})
 
-def clear_section(page_id: str, heading_text: str) -> dict:
-    """Delete every block between the heading and the next heading.
+    if payload:
+        _client.pages.update(page_id=page_id, properties=payload)
 
-    Returns {cleared_block_count, snapshot} — snapshot is the markdown of the
-    deleted blocks (one string per block) for paste-back recovery.
-    """
-    _heading_id, children, children_md = _section_block_ids(page_id, heading_text)
-    for cid in children:
-        _client.blocks.delete(block_id=cid)
-    return {"cleared_block_count": len(children), "snapshot": children_md}
-
-
-def replace_body_section(page_id: str, heading_text: str, new_markdown: str) -> dict:
-    """Clear the named section and append the new markdown in its place.
-
-    Returns {replaced_block_count, snapshot}. Composes clear_section + append_to_section
-    so the snapshot-and-restore property of clear_section is preserved end-to-end.
-    """
-    clear_result = clear_section(page_id, heading_text)
-    append_to_section(page_id, heading_text, new_markdown)
-    return {
-        "replaced_block_count": clear_result["cleared_block_count"],
-        "snapshot":             clear_result["snapshot"],
-    }
+    return {"updated": list(payload.keys()), "skipped": skipped}

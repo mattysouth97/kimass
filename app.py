@@ -30,8 +30,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Fail fast at startup instead of mid-conversation if any required env var is missing.
-_required = ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "ANTHROPIC_API_KEY", "NOTION_API_KEY",
-             "NOTION_PROJECTS_DB_ID"]
+_required = ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "ANTHROPIC_API_KEY", "NOTION_API_KEY"]
 _missing = [k for k in _required if not os.environ.get(k)]
 if _missing:
     raise SystemExit(f"Missing required env vars in .env: {', '.join(_missing)}")
@@ -47,27 +46,6 @@ logging.basicConfig(level=logging.INFO)
 
 app = App(token=os.environ["SLACK_BOT_TOKEN"])
 register_assistant(app)
-
-from listeners.approvals import register_approval_handlers
-from services.scheduler import register_jobs
-from services.agent import set_bolt_client
-from apscheduler.schedulers.background import BackgroundScheduler
-
-# Make app.client available to slack_send_dm / slack_post_to_channel tool dispatch.
-set_bolt_client(app.client)
-
-# Register Block Kit button handlers (✅ 승인, ✏️ 수정, ⏭ 스킵).
-register_approval_handlers(app)
-
-# Start the APScheduler with the Friday cycle and optional digest job.
-_scheduler = BackgroundScheduler()
-register_jobs(
-    scheduler=_scheduler,
-    app_client=app.client,
-    digest_channel=os.environ.get("KIMBISEO_DIGEST_CHANNEL") or None,
-)
-_scheduler.start()
-print(f"📅 스케줄러 시작됨 (job 수: {len(_scheduler.get_jobs())})")
 
 
 # Channel @mention handler — outside the Assistant view, e.g. `@김비서 안녕`

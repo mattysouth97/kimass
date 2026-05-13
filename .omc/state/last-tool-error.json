@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"cd \\\"C:\\\\Users\\\\Nam\\\\Desktop\\\\Slack-App\\\" && git rm services/projects.py services/scheduler.py services/slack.py listeners/approvals.py scripts/setup_projects_db.py tests/services/test_pro...",
+  "error": "Exit code 1\nerror: the following files have local modifications:\n    listeners/approvals.py\n    services/projects.py\n    tests/listeners/test_approvals.py\n    tests/services/test_projects.py\n(use --cached to keep the file, or -f to force removal)",
+  "timestamp": "2026-05-13T04:00:57.883Z",
+  "retry_count": 4
+}

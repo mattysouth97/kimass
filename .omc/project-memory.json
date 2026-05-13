@@ -1,0 +1,413 @@
+{
+  "version": "1.0.0",
+  "lastScanned": 1778581078485,
+  "projectRoot": "c:\\Users\\Nam\\Desktop\\Slack-App",
+  "techStack": {
+    "languages": [
+      {
+        "name": "Python",
+        "version": null,
+        "confidence": "high",
+        "markers": [
+          "requirements.txt"
+        ]
+      }
+    ],
+    "frameworks": [],
+    "packageManager": "pip",
+    "runtime": null
+  },
+  "build": {
+    "buildCommand": null,
+    "testCommand": "cd \"C:\\Users\\Nam\\Desktop\\Slack-App\" && .venv/Scripts/python.exe -m pytest -q 2>&1 | tail -20",
+    "lintCommand": null,
+    "devCommand": null,
+    "scripts": {}
+  },
+  "conventions": {
+    "namingStyle": null,
+    "importStyle": null,
+    "testPattern": null,
+    "fileOrganization": null
+  },
+  "structure": {
+    "isMonorepo": false,
+    "workspaces": [],
+    "mainDirectories": [
+      "docs",
+      "scripts",
+      "tests"
+    ],
+    "gitBranches": null
+  },
+  "customNotes": [],
+  "directoryMap": {
+    "docs": {
+      "path": "docs",
+      "purpose": "Documentation",
+      "fileCount": 0,
+      "lastAccessed": 1778581078424,
+      "keyFiles": []
+    },
+    "listeners": {
+      "path": "listeners",
+      "purpose": null,
+      "fileCount": 2,
+      "lastAccessed": 1778581078425,
+      "keyFiles": [
+        "assistant.py",
+        "__init__.py"
+      ]
+    },
+    "prompts": {
+      "path": "prompts",
+      "purpose": null,
+      "fileCount": 3,
+      "lastAccessed": 1778581078426,
+      "keyFiles": [
+        "system_kr.py",
+        "tools.py",
+        "__init__.py"
+      ]
+    },
+    "scripts": {
+      "path": "scripts",
+      "purpose": "Build/utility scripts",
+      "fileCount": 4,
+      "lastAccessed": 1778581078427,
+      "keyFiles": [
+        "diag_g2b.py",
+        "diag_read_page.py",
+        "probe_g2b.py",
+        "probe_g2b_filter.py"
+      ]
+    },
+    "services": {
+      "path": "services",
+      "purpose": "Business logic services",
+      "fileCount": 4,
+      "lastAccessed": 1778581078428,
+      "keyFiles": [
+        "agent.py",
+        "g2b.py",
+        "notion.py",
+        "__init__.py"
+      ]
+    },
+    "tests": {
+      "path": "tests",
+      "purpose": "Test files",
+      "fileCount": 2,
+      "lastAccessed": 1778581078429,
+      "keyFiles": [
+        "test_tools.py",
+        "__init__.py"
+      ]
+    },
+    "__pycache__": {
+      "path": "__pycache__",
+      "purpose": null,
+      "fileCount": 1,
+      "lastAccessed": 1778581078430,
+      "keyFiles": [
+        "app.cpython-311.pyc"
+      ]
+    },
+    "tests\\services": {
+      "path": "tests\\services",
+      "purpose": "Business logic services",
+      "fileCount": 9,
+      "lastAccessed": 1778581078434,
+      "keyFiles": [
+        "test_agent_basic.py",
+        "test_agent_dispatch.py",
+        "test_agent_loop.py"
+      ]
+    }
+  },
+  "hotPaths": [
+    {
+      "path": "services\\notion.py",
+      "accessCount": 64,
+      "lastAccessed": 1778644946987,
+      "type": "file"
+    },
+    {
+      "path": "services\\agent.py",
+      "accessCount": 27,
+      "lastAccessed": 1778645014940,
+      "type": "file"
+    },
+    {
+      "path": "services\\projects.py",
+      "accessCount": 26,
+      "lastAccessed": 1778644544437,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_notion_extensions.py",
+      "accessCount": 22,
+      "lastAccessed": 1778645092617,
+      "type": "file"
+    },
+    {
+      "path": "prompts\\tools.py",
+      "accessCount": 15,
+      "lastAccessed": 1778644979403,
+      "type": "file"
+    },
+    {
+      "path": "prompts\\system_kr.py",
+      "accessCount": 15,
+      "lastAccessed": 1778645003333,
+      "type": "file"
+    },
+    {
+      "path": "app.py",
+      "accessCount": 15,
+      "lastAccessed": 1778645028692,
+      "type": "file"
+    },
+    {
+      "path": "listeners\\assistant.py",
+      "accessCount": 12,
+      "lastAccessed": 1778645051542,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_projects.py",
+      "accessCount": 11,
+      "lastAccessed": 1778644125972,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_notion_read.py",
+      "accessCount": 9,
+      "lastAccessed": 1778493913415,
+      "type": "file"
+    },
+    {
+      "path": "",
+      "accessCount": 9,
+      "lastAccessed": 1778638744726,
+      "type": "directory"
+    },
+    {
+      "path": "requirements.txt",
+      "accessCount": 9,
+      "lastAccessed": 1778645065665,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_agent_basic.py",
+      "accessCount": 8,
+      "lastAccessed": 1778490126977,
+      "type": "file"
+    },
+    {
+      "path": ".env.example",
+      "accessCount": 8,
+      "lastAccessed": 1778645062406,
+      "type": "file"
+    },
+    {
+      "path": "tests\\test_tools.py",
+      "accessCount": 8,
+      "lastAccessed": 1778645069004,
+      "type": "file"
+    },
+    {
+      "path": "tests\\conftest.py",
+      "accessCount": 7,
+      "lastAccessed": 1778645095660,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_agent_loop.py",
+      "accessCount": 6,
+      "lastAccessed": 1778490156689,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_notion_create.py",
+      "accessCount": 5,
+      "lastAccessed": 1778487973688,
+      "type": "file"
+    },
+    {
+      "path": "services\\g2b.py",
+      "accessCount": 5,
+      "lastAccessed": 1778644570958,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_notion_append.py",
+      "accessCount": 4,
+      "lastAccessed": 1778487974091,
+      "type": "file"
+    },
+    {
+      "path": "docs\\superpowers\\specs\\2026-05-13-kimbiseo-kb-capture-design.md",
+      "accessCount": 4,
+      "lastAccessed": 1778636515728,
+      "type": "file"
+    },
+    {
+      "path": "listeners\\approvals.py",
+      "accessCount": 4,
+      "lastAccessed": 1778644544012,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_notion_search.py",
+      "accessCount": 3,
+      "lastAccessed": 1778487972618,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_agent_dispatch.py",
+      "accessCount": 3,
+      "lastAccessed": 1778487974841,
+      "type": "file"
+    },
+    {
+      "path": "scripts\\diag_read_page.py",
+      "accessCount": 3,
+      "lastAccessed": 1778494006191,
+      "type": "file"
+    },
+    {
+      "path": "docs\\superpowers\\specs\\2026-05-11-kimbiseo-notion-design.md",
+      "accessCount": 3,
+      "lastAccessed": 1778597632128,
+      "type": "file"
+    },
+    {
+      "path": "docs\\superpowers\\plans\\2026-05-13-kimbiseo-kb-capture.md",
+      "accessCount": 3,
+      "lastAccessed": 1778630064911,
+      "type": "file"
+    },
+    {
+      "path": "tests\\listeners\\test_approvals.py",
+      "accessCount": 3,
+      "lastAccessed": 1778644224439,
+      "type": "file"
+    },
+    {
+      "path": "README.md",
+      "accessCount": 2,
+      "lastAccessed": 1778487970255,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_g2b.py",
+      "accessCount": 2,
+      "lastAccessed": 1778495106270,
+      "type": "file"
+    },
+    {
+      "path": "scripts\\probe_g2b.py",
+      "accessCount": 2,
+      "lastAccessed": 1778550755076,
+      "type": "file"
+    },
+    {
+      "path": "docs\\superpowers\\roadmap\\2026-05-11-usability-roadmap.md",
+      "accessCount": 2,
+      "lastAccessed": 1778597633019,
+      "type": "file"
+    },
+    {
+      "path": "docs\\superpowers\\brainstorm\\2026-05-13-kimbiseo-kb-capture-WIP.md",
+      "accessCount": 2,
+      "lastAccessed": 1778622847858,
+      "type": "file"
+    },
+    {
+      "path": ".env",
+      "accessCount": 2,
+      "lastAccessed": 1778643788102,
+      "type": "file"
+    },
+    {
+      "path": "services\\scheduler.py",
+      "accessCount": 2,
+      "lastAccessed": 1778644570601,
+      "type": "file"
+    },
+    {
+      "path": "services\\slack.py",
+      "accessCount": 2,
+      "lastAccessed": 1778644570746,
+      "type": "file"
+    },
+    {
+      "path": "tests",
+      "accessCount": 1,
+      "lastAccessed": 1778487996027,
+      "type": "directory"
+    },
+    {
+      "path": "listeners",
+      "accessCount": 1,
+      "lastAccessed": 1778487996059,
+      "type": "directory"
+    },
+    {
+      "path": "scripts\\diag_g2b.py",
+      "accessCount": 1,
+      "lastAccessed": 1778494984162,
+      "type": "file"
+    },
+    {
+      "path": "scripts\\probe_g2b_filter.py",
+      "accessCount": 1,
+      "lastAccessed": 1778551252918,
+      "type": "file"
+    },
+    {
+      "path": "kimbiseo_slack_bot_guide.md",
+      "accessCount": 1,
+      "lastAccessed": 1778552028039,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_slack.py",
+      "accessCount": 1,
+      "lastAccessed": 1778637463791,
+      "type": "file"
+    },
+    {
+      "path": "scripts\\setup_projects_db.py",
+      "accessCount": 1,
+      "lastAccessed": 1778637474182,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_scheduler.py",
+      "accessCount": 1,
+      "lastAccessed": 1778638461106,
+      "type": "file"
+    },
+    {
+      "path": "tests\\listeners\\__init__.py",
+      "accessCount": 1,
+      "lastAccessed": 1778638476749,
+      "type": "file"
+    },
+    {
+      "path": "scripts\\_oneshot_setup.py",
+      "accessCount": 1,
+      "lastAccessed": 1778641769632,
+      "type": "file"
+    },
+    {
+      "path": "scripts\\_oneshot_repair.py",
+      "accessCount": 1,
+      "lastAccessed": 1778642752761,
+      "type": "file"
+    }
+  ],
+  "userDirectives": []
+}

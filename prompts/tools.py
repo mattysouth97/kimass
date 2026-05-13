@@ -117,100 +117,39 @@ NOTION_TOOLS = [
         },
     },
     {
-        "name": "notion_db_query_projects",
-        "description": "프로젝트 데이터베이스에서 프로젝트를 조회합니다. "
-                       "사용자가 특정 프로젝트의 현황·상태를 물을 때 또는 활성 프로젝트 목록이 필요할 때 사용합니다. "
-                       "filter는 Notion API filter 객체. 결과는 id, 제목, 단계, 진행상황, 담당자, 마지막 업데이트, url 포함.",
+        "name": "notion_query_database",
+        "description": "Notion 데이터베이스의 행을 조회합니다. 어떤 스키마든 동적으로 읽습니다. "
+                       "data_source_id 또는 database_id를 받으며, 모든 속성을 plain 값으로 렌더링한 결과를 반환합니다. "
+                       "결과: list[{id, url, title, last_edited_time, properties: {속성명: 값}}]. "
+                       "filter는 Notion API filter 객체 (예: {'property': '진행 상태', 'status': {'equals': '진행 중'}}).",
         "input_schema": {
             "type": "object",
             "properties": {
-                "filter": {"type": "object", "description": "Notion API filter 객체 (예: {'property': '제목', 'title': {'contains': 'Lucia'}})."},
-                "limit":  {"type": "integer", "description": "최대 반환 수 (기본 10).", "default": 10},
+                "data_source_id": {"type": "string", "description": "data_source_id 또는 database_id."},
+                "filter":         {"type": "object", "description": "Notion API filter 객체 (선택)."},
+                "sorts":          {"type": "array",  "description": "정렬 조건 배열 (선택)."},
+                "limit":          {"type": "integer", "description": "최대 반환 수 (기본 20).", "default": 20},
             },
-            "required": ["filter"],
+            "required": ["data_source_id"],
         },
     },
     {
-        "name": "notion_update_project_properties",
-        "description": "프로젝트 페이지의 속성을 업데이트합니다. "
-                       "허용되는 속성: 단계, 진행상황, 마지막 업데이트, 기여자, 의존 프로젝트 (5개). "
-                       "다른 속성(제목·담당자·부서 등)을 쓰려고 하면 거부됩니다. "
-                       "사용자가 명시적으로 변경을 요청한 속성만 포함하세요.",
+        "name": "notion_update_page_properties",
+        "description": "Notion 페이지의 속성을 업데이트합니다. "
+                       "어떤 페이지의 어떤 속성도 수정 가능 — 데이터 소스 스키마에서 각 속성의 타입을 자동 감지합니다. "
+                       "props는 {속성명: 값} dict. 값의 형식은 속성 타입에 따라 다릅니다: "
+                       "select/status는 옵션 이름 (문자열), multi_select는 옵션 이름 리스트, "
+                       "date는 'YYYY-MM-DD' 문자열 또는 {start, end} dict, "
+                       "people/relation은 ID 리스트, number는 숫자, checkbox는 boolean, "
+                       "title/rich_text/url/email/phone_number는 문자열. "
+                       "스키마에 없는 속성은 조용히 skip됩니다.",
         "input_schema": {
             "type": "object",
             "properties": {
-                "page_id": {"type": "string", "description": "프로젝트 페이지 ID."},
-                "props":   {"type": "object", "description": "변경할 속성과 값. 예: {'단계': '🟡 보류', '진행상황': '🔴 위험'}."},
+                "page_id": {"type": "string", "description": "수정할 페이지의 ID."},
+                "props":   {"type": "object", "description": "변경할 속성과 값. 예: {'진행 상태': '진행 중', '우선순위': 'P0'}."},
             },
             "required": ["page_id", "props"],
-        },
-    },
-    {
-        "name": "notion_replace_body_section",
-        "description": "프로젝트 페이지 본문의 명명된 섹션 (예: '📋 현황 요약')을 새 내용으로 교체합니다. "
-                       "원본 내용은 snapshot으로 반환되어 복구가 가능합니다. "
-                       "사용자 승인 후에만 호출하세요.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "page_id":       {"type": "string"},
-                "heading_text":  {"type": "string", "description": "이모지 포함 정확한 제목 (예: '📋 현황 요약')."},
-                "new_markdown":  {"type": "string"},
-            },
-            "required": ["page_id", "heading_text", "new_markdown"],
-        },
-    },
-    {
-        "name": "notion_append_to_section",
-        "description": "프로젝트 페이지의 명명된 섹션에 마크다운 내용을 추가합니다. "
-                       "기존 내용은 보존됩니다. '📥 이번 주 받은 업데이트', '📝 업데이트 로그' 섹션에 사용.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "page_id":      {"type": "string"},
-                "heading_text": {"type": "string"},
-                "markdown":     {"type": "string"},
-            },
-            "required": ["page_id", "heading_text", "markdown"],
-        },
-    },
-    {
-        "name": "notion_clear_section",
-        "description": "프로젝트 페이지의 명명된 섹션을 비웁니다. "
-                       "삭제된 내용은 snapshot으로 반환됩니다. 주로 '📥 이번 주 받은 업데이트' 섹션을 큐레이션 후 정리할 때 사용.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "page_id":      {"type": "string"},
-                "heading_text": {"type": "string"},
-            },
-            "required": ["page_id", "heading_text"],
-        },
-    },
-    {
-        "name": "slack_send_dm",
-        "description": "특정 Slack 사용자에게 DM을 보냅니다. "
-                       "프로젝트 동기화 요청·승인 요청 등 봇이 능동적으로 사용자에게 메시지를 보낼 때 사용. "
-                       "한국어 권장.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "user_id": {"type": "string", "description": "Slack 사용자 ID (U로 시작)."},
-                "text":    {"type": "string", "description": "메시지 내용."},
-            },
-            "required": ["user_id", "text"],
-        },
-    },
-    {
-        "name": "slack_post_to_channel",
-        "description": "Slack 채널에 메시지를 게시합니다. 채널 이름(#projects-weekly) 또는 채널 ID 사용 가능.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "channel": {"type": "string"},
-                "text":    {"type": "string"},
-            },
-            "required": ["channel", "text"],
         },
     },
     {

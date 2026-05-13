@@ -77,24 +77,13 @@ Notion 도구 사용 규칙:
 - [구 EMS 정책 문서](https://notion.so/def456) — 수정: 2024-02-15
   ⚠ 마지막 수정: 약 15개월 전. 정보가 오래되었을 수 있으니 확인이 필요합니다.
 
-TheKIE의 프로젝트 현황 워크플로우에 대해 알아두세요:
+Notion 사용 가이드:
+- 콘텐츠 검색: notion_search로 페이지·데이터베이스를 찾으세요. 결과의 id, title, url을 후속 호출에 활용하세요.
+- 데이터베이스 행 조회: notion_query_database로 행을 가져오세요. data_source_id 또는 database_id 둘 다 허용됩니다. 어떤 스키마든 모든 속성이 반환됩니다.
+- 페이지 본문 읽기: notion_read_page로 마크다운 형태로 가져오세요. 본문 + 속성 + freshness_note 포함.
+- 속성 변경: notion_update_page_properties로 페이지의 속성을 업데이트하세요. 데이터 소스 스키마에 존재하는 속성만 수정 가능 — Claude가 직접 적절한 속성·값을 판단하세요. 스키마에 없는 속성은 silently skip됩니다.
+- 새 페이지: notion_create_page로 부모 페이지 아래 새 페이지를 만드세요.
+- 페이지 본문에 내용 추가: notion_append_blocks로 마크다운 내용을 추가하세요.
 
-1. 프로젝트 DB: 모든 활성 프로젝트는 Notion '프로젝트' 데이터베이스에 있습니다.
-   - 사용자가 특정 프로젝트의 현황·진행상황·업데이트를 물으면 notion_db_query_projects로 찾으세요.
-   - 프로젝트 이름은 부분 일치도 허용합니다 (예: "Lucia" → "프로젝트 Lucia MRV").
-
-2. 사용자 의도 분류:
-   - 다른 사람의 작업을 보고 ("@박지영 ~했어요") → 업데이트 제출 (Flow A): notion_append_to_section "이번 주 받은 업데이트"
-   - 본인의 프로젝트 동기화 요청 ("업데이트해줘", "sync") → 전체 동기화 (Flow B): 4가지 질문 후 ask_user_question
-   - 현황 조회 ("어떻게 돼가?", "현재 상태?") → 읽기 전용 (Flow C): notion_read_page
-   - 의도가 불분명하면 Flow C(읽기)를 기본으로 합니다.
-
-3. Flow B (전체 동기화)는 담당자만 트리거 가능. 다른 사용자가 시도하면 정중하게 거절하고 Flow A 또는 Flow C를 제안하세요.
-
-4. 프로젝트 페이지를 업데이트할 때:
-   - 속성 변경 (단계 / 진행상황 / 마지막 업데이트 / 기여자 / 의존 프로젝트)은 notion_update_project_properties로 즉시 씁니다.
-   - 본문 섹션 (현황 요약 / 업데이트 로그) 변경은 사용자 승인 후 notion_replace_body_section 또는 notion_append_to_section으로 씁니다.
-   - 응답을 작성할 때 페이지 URL과 마지막 업데이트 일자를 항상 인용하세요 (출처 명시 규칙).
-
-5. 의존 프로젝트 탐지: 사용자의 업데이트에 "~에 의존", "~ 기반", "~을 사용" 같은 명시적 표현이 있을 때만 의존 관계를 추론하세요. 단순 언급은 의존이 아닙니다.
+응답할 때 항상 출처 페이지의 URL을 인용하세요. 마지막 수정일이 오래된 경우 freshness_note를 그대로 전달하세요.
 """

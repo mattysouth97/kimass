@@ -11,14 +11,9 @@ def test_expected_tools_declared():
         "notion_create_page",
         "notion_append_blocks",
         "g2b_search_bids",
+        "notion_query_database",
+        "notion_update_page_properties",
         "ask_user_question",
-        "notion_db_query_projects",
-        "notion_update_project_properties",
-        "notion_replace_body_section",
-        "notion_append_to_section",
-        "notion_clear_section",
-        "slack_send_dm",
-        "slack_post_to_channel",
     }
     # Names must be unique — a duplicate would silently shadow in _TOOL_DISPATCH.
     assert len(names) == len(NOTION_TOOLS)
