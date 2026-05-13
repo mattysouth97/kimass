@@ -7,9 +7,14 @@ picks the right tool for the user's intent.
 
 The variable is still named NOTION_TOOLS for backward compatibility with the
 existing imports; conceptually it's "all tools the agent can call."
+
+When KIMBISEO_ENABLE_RFP_MODE=1 is set, five additional RFP→HWPX tools are
+appended to NOTION_TOOLS. Otherwise the legacy 8-tool set is used unchanged.
 """
 
-NOTION_TOOLS = [
+import os
+
+_LEGACY_TOOLS = [
     {
         "name": "notion_search",
         "description": "Notion 워크스페이스에서 페이지 또는 데이터베이스를 검색합니다. "
@@ -171,3 +176,126 @@ NOTION_TOOLS = [
         },
     },
 ]
+
+_RFP_TOOLS = [
+    {
+        "name": "extract_rfp",
+        "description": "한국어 RFP(제안요청서) 파일 또는 텍스트를 파싱하여 구조화된 필드(사업명, 발주기관, 예산, "
+                       "요구사항, 평가기준 등)를 추출합니다. "
+                       "사용자가 RFP 파일을 업로드하거나 제안서 작성을 요청할 때 가장 먼저 호출해야 합니다. "
+                       "반환값은 compose_hwpx_draft의 intake 인자로 그대로 사용합니다. "
+                       "source_kind은 파일 형식에 따라 'hwp_path', 'hwpx_path', 'raw_text' 중 하나를 선택하세요.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "source_kind": {
+                    "type": "string",
+                    "enum": ["hwp_path", "hwpx_path", "raw_text"],
+                    "description": "RFP 소스 유형: 'hwp_path'(HWP 파일 경로), 'hwpx_path'(HWPX 파일 경로), 'raw_text'(직접 입력한 텍스트).",
+                },
+                "source_value": {
+                    "type": "string",
+                    "description": "파일 경로(hwp_path/hwpx_path인 경우) 또는 RFP 원문 텍스트(raw_text인 경우).",
+                },
+            },
+            "required": ["source_kind", "source_value"],
+        },
+    },
+    {
+        "name": "compose_hwpx_draft",
+        "description": "extract_rfp로 추출한 구조화된 RFP 정보를 바탕으로 한국어 제안서 초안을 작성하고 HWPX 파일로 저장합니다. "
+                       "내부적으로 9단계 파이프라인(시장조사 → 초안 작성 → HWPX 편집 등)을 실행하며, "
+                       "완료되면 HWPX 파일 경로를 반환합니다. "
+                       "주의: 반드시 extract_rfp를 먼저 호출한 뒤 그 결과를 intake에 전달해야 합니다. "
+                       "KIMBISEO_COMPANY_DECK_PATH 환경변수가 설정되지 않은 경우 파이프라인이 중단되며 "
+                       "ask_user_question으로 사용자에게 회사 소개서 파일 경로를 요청합니다. "
+                       "파이프라인은 약 25~30분 소요됩니다 — 사용자에게 미리 대기 시간을 안내하세요.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "intake": {
+                    "type": "object",
+                    "description": "extract_rfp 반환값. 사업명, 발주기관, 예산, 요구사항 등이 포함된 구조화된 dict.",
+                },
+            },
+            "required": ["intake"],
+        },
+    },
+    {
+        "name": "upload_hwpx_to_thread",
+        "description": "완성된 HWPX 제안서 파일을 현재 Slack 대화 스레드에 업로드합니다. "
+                       "compose_hwpx_draft 완료 후 반환된 HWPX 경로를 hwpx_path에 전달하세요. "
+                       "Slack 클라이언트·채널 ID·스레드 타임스탬프는 봇이 자동으로 주입합니다 — Claude는 hwpx_path만 지정하면 됩니다. "
+                       "title을 지정하면 Slack에 표시되는 파일명으로 사용됩니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "hwpx_path": {
+                    "type": "string",
+                    "description": "업로드할 HWPX 파일의 로컬 경로.",
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Slack에 표시할 한국어 파일명 (선택). 예: '○○공단_제안서_초안.hwpx'.",
+                },
+            },
+            "required": ["hwpx_path"],
+        },
+    },
+    {
+        "name": "web_search",
+        "description": "인터넷 웹 검색을 수행합니다. "
+                       "compose_hwpx_draft 파이프라인 내부에서 시장 조사·경쟁사 분석·최신 정책 정보 수집에 자동으로 사용되지만, "
+                       "사용자가 직접 최신 정보나 외부 자료를 요청할 때도 호출할 수 있습니다. "
+                       "locale 기본값은 'ko-KR'이며 한국어 검색에 최적화되어 있습니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "검색어.",
+                },
+                "max_results": {
+                    "type": "integer",
+                    "description": "반환할 최대 결과 수 (1-20, 기본 8).",
+                    "default": 8,
+                },
+                "locale": {
+                    "type": "string",
+                    "description": "검색 로케일 (기본 'ko-KR').",
+                    "default": "ko-KR",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "slack_search_history",
+        "description": "Slack 채널의 과거 대화 기록을 키워드로 검색합니다. "
+                       "compose_hwpx_draft 파이프라인 내부에서 사내 맥락·이전 제안 사례 수집에 자동으로 사용되지만, "
+                       "사용자가 직접 특정 키워드가 포함된 과거 대화를 찾고 싶을 때도 호출할 수 있습니다. "
+                       "channel_ids를 생략하면 접근 가능한 모든 채널을 대상으로 검색합니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "검색어.",
+                },
+                "channel_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "검색 대상 채널 ID 목록 (선택). 생략하면 접근 가능한 모든 채널에서 검색합니다.",
+                },
+                "max_per_channel": {
+                    "type": "integer",
+                    "description": "채널당 최대 반환 메시지 수 (기본 100, 최대 500).",
+                    "default": 100,
+                },
+            },
+            "required": ["query"],
+        },
+    },
+]
+
+NOTION_TOOLS = _LEGACY_TOOLS + (_RFP_TOOLS if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1" else [])
