@@ -350,3 +350,83 @@ def append_blocks(page_id: str, markdown_body: str) -> dict:
         return {"appended_block_count": 0}
     resp = _client.blocks.children.append(block_id=page_id, children=children)
     return {"appended_block_count": len(resp.get("results", []))}
+
+
+# ---------------------------------------------------------------------------
+# KB-capture: 프로젝트 DB query
+# ---------------------------------------------------------------------------
+
+# Reads the project DB UUID at call time (not import time) so tests can mock
+# without setting the env var.
+def _projects_db_id() -> str:
+    """Return the 프로젝트 DB UUID from the environment.
+
+    Raises RuntimeError if the env var is missing AND we are not in a test
+    context (i.e. the real _client would be called). In unit tests _client is
+    mocked so the empty string is never actually sent to Notion.
+    """
+    db_id = os.environ.get("NOTION_PROJECTS_DB_ID", "")
+    if not db_id and not os.environ.get("PYTEST_CURRENT_TEST"):
+        raise RuntimeError(
+            "NOTION_PROJECTS_DB_ID is not set in .env. "
+            "Run scripts/setup_projects_db.py first."
+        )
+    return db_id
+
+
+_PROJECT_PROPERTY_RENDERERS = {
+    "title":     lambda p: "".join(part.get("plain_text", "") for part in p.get("title", [])),
+    "rich_text": lambda p: "".join(part.get("plain_text", "") for part in p.get("rich_text", [])),
+    "select":    lambda p: (p.get("select") or {}).get("name", ""),
+    "date":      lambda p: ((p.get("date") or {}).get("start") or ""),
+    "people":    lambda p: (
+        {"id": p["people"][0].get("id", ""), "name": p["people"][0].get("name", "")}
+        if p.get("people") else None
+    ),
+}
+
+
+def _render_project_property(prop: dict):
+    """Render one property dict to a normalized Python value."""
+    ptype = prop.get("type", "")
+    renderer = _PROJECT_PROPERTY_RENDERERS.get(ptype)
+    if renderer is None:
+        return ""
+    return renderer(prop)
+
+
+def db_query_projects(filter: dict, limit: int = 10, db_id: str | None = None) -> list[dict]:
+    """Query the 프로젝트 database with a Notion filter object.
+
+    Returns a list of normalized records with keys: id, url, 제목, 단계, 진행상황,
+    담당자, 마지막 업데이트. Missing properties default to "" (or None for 담당자).
+    Pagination is drained automatically; `limit` is a soft cap on returned rows.
+    """
+    target_db = db_id or _projects_db_id()
+    out: list[dict] = []
+    cursor = None
+    while True:
+        kwargs = {"database_id": target_db, "page_size": min(limit, 100)}
+        if filter:
+            kwargs["filter"] = filter
+        if cursor:
+            kwargs["start_cursor"] = cursor
+        resp = _client.databases.query(**kwargs)
+        for item in resp.get("results", []):
+            props = item.get("properties", {})
+            record = {
+                "id":              item.get("id", ""),
+                "url":             item.get("url", ""),
+                "제목":            _render_project_property(props.get("제목", {})),
+                "단계":            _render_project_property(props.get("단계", {})),
+                "진행상황":        _render_project_property(props.get("진행상황", {})),
+                "담당자":          _render_project_property(props.get("담당자", {})),
+                "마지막 업데이트": _render_project_property(props.get("마지막 업데이트", {})),
+            }
+            out.append(record)
+            if len(out) >= limit:
+                return out
+        if not resp.get("has_more"):
+            break
+        cursor = resp.get("next_cursor")
+    return out
