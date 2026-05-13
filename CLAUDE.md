@@ -1,0 +1,67 @@
+# kimbiseo — Claude Code Project Memory
+
+Korean Slack bot. See [context.md](context.md) for user-facing scope; this file is for Claude Code sessions.
+
+## Commands
+
+```bash
+# Test (full suite, what CI would run)
+.venv/Scripts/python.exe -m pytest -q 2>&1 | tail -5
+
+# Run bot in Socket Mode (foreground)
+.venv/Scripts/python.exe app.py
+
+# Test one file
+.venv/Scripts/python.exe -m pytest tests/services/test_notion_archive.py -v
+```
+
+Always use `.venv/Scripts/python.exe` (Windows). The project ships `requirements.txt`; no Poetry/Pipfile.
+
+## Mode env-vars (mutually exclusive — see [prompts/system_kr.py](prompts/system_kr.py) mutex check)
+
+- `KIMBISEO_ENABLE_RFP_MODE=1` — autonomous 30-min `.hwp` draft, ≤2 clarifying Qs
+- `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` — interactive 5-10 turn Korean RFP Writer (Opus 4.7)
+- Neither set: legacy 12-tool always-on mode (Notion + g2b + web_search + web_fetch + delegate_to_manus + ask_user_question)
+
+[prompts/tools.py](prompts/tools.py) raises `RuntimeError` at import if both flags are set.
+
+## Architecture
+
+- **Router**: [services/agent_router.py](services/agent_router.py) — keyword classifier picks Planning vs Design profile per turn
+- **Profiles**: [prompts/agents/planning_agent.py](prompts/agents/planning_agent.py), [prompts/agents/design_agent.py](prompts/agents/design_agent.py) — each carries `{name, system_prompt, tools}`
+- **Agent loop**: [services/agent.py::run](services/agent.py) — `_build_dispatch(ctx)` closure builder; `ask_user_question` short-circuits at line ~86-102
+- **System prompt**: [prompts/system_kr.py](prompts/system_kr.py) — `_HEADER + _SLACK_FORMATTING_SECTION + _NOTION_SECTION + _G2B_SECTION + (RFP|WRITER section) + _FOOTER`
+
+## Conventions
+
+- **No `importlib.reload(services.propose_pipeline)` in tests.** It changes `ProposePipelineNeedsInputError` class identity → breaks `pytest.raises(...)` in other test files. Use `monkeypatch.setattr(pp, "REFERENCES_DIR", ...)` instead. See commit `cb13542` for the precedent.
+- **Schema↔function contract**: every tool schema's `required` field names MUST match the underlying service function's parameter names. Tests in [tests/test_tools.py](tests/test_tools.py) `test_*_schema_matches_function_signature` enforce this. Adding a tool without a contract test invites `TypeError` on first real Claude call.
+- **Raising stubs over silent None**: channel-aware tools (`upload_hwpx_to_thread`, `slack_search_history`) wire `_raising_stub` when `ctx["channel_id"]` is None. Don't pass None into the Slack SDK.
+- **Tool error sanitization**: [services/agent.py](services/agent.py) `_sanitize_tool_error` redacts URLs + token prefixes (`xoxb-`, `xapp-`, `ntn_`, `sk-ant-`, `secret_`) before returning to the agent loop. Apply the same pattern if you bypass `_execute_tool`.
+- **Slack mrkdwn, not standard markdown**: use `*bold*` (single asterisk), `<url|text>` for links, NO markdown tables. Already documented in `prompts/system_kr.py::_SLACK_FORMATTING_SECTION`.
+
+## Test-pollution discipline
+
+When changing module-level constants from env vars (e.g. `propose_pipeline.REFERENCES_DIR`, `prompts.tools.NOTION_TOOLS`), tests must use `monkeypatch.setattr` on the module attribute, NOT `importlib.reload`. Reload changes exception class identity and breaks downstream `pytest.raises`.
+
+For `prompts.tools` reload tests (env-gated tool inventory), `importlib.reload` IS OK because the module doesn't define exception classes.
+
+## Path validation
+
+`services/rfp_extract.py::_validate_intake_path` rejects any file path outside `tempfile.gettempdir()`. The file_intake handler downloads to `tempfile.mkdtemp()` so the paths align. If you add another file-input path, route it through `_validate_intake_path` first.
+
+## File intake (Slack DM uploads)
+
+[listeners/assistant.py](listeners/assistant.py) `handle_user_message` handles three payload shapes:
+
+| Payload | Behavior |
+|---|---|
+| Files only (no text) | Cache in `THREAD_FILE_CACHE`, send Korean ack, return (no `agent_run`) |
+| Files + text | Cache + brief ack + `agent_run` with cached-file note injected |
+| Text only | If `THREAD_FILE_CACHE` has an entry for thread, inject `_format_uploaded_file_note` before `agent_run` |
+
+Without these branches, file+text in one message would silently drop the text (see commit `e56ea12`).
+
+## Bot restart matters
+
+`THREAD_HISTORY` and `THREAD_FILE_CACHE` are in-memory only. Killing the bot wipes all cached Slack-thread state. Persistence (SQLite/Redis) is a deferred follow-up.
