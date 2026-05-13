@@ -75,3 +75,54 @@ def test_db_query_projects_paginates(mock_client):
     from services.notion import db_query_projects
     out = db_query_projects(filter={})
     assert [r["id"] for r in out] == ["p1", "p2"]
+
+
+@patch("services.notion._client")
+def test_update_project_properties_writes_typed_values(mock_client):
+    mock_client.pages.update.return_value = {"id": "page-1"}
+
+    from services.notion import update_project_properties
+
+    result = update_project_properties(
+        page_id="page-1",
+        props={
+            "단계": "🟢 진행 중",
+            "진행상황": "🟡 지연",
+            "마지막 업데이트": "2026-05-13",
+        },
+    )
+
+    mock_client.pages.update.assert_called_once()
+    kwargs = mock_client.pages.update.call_args.kwargs
+    assert kwargs["page_id"] == "page-1"
+    sent_props = kwargs["properties"]
+    assert sent_props["단계"] == {"select": {"name": "🟢 진행 중"}}
+    assert sent_props["진행상황"] == {"select": {"name": "🟡 지연"}}
+    assert sent_props["마지막 업데이트"] == {"date": {"start": "2026-05-13"}}
+    assert result["updated_props"] == ["단계", "진행상황", "마지막 업데이트"]
+
+
+@patch("services.notion._client")
+def test_update_project_properties_handles_people_and_relation(mock_client):
+    mock_client.pages.update.return_value = {"id": "page-1"}
+
+    from services.notion import update_project_properties
+    update_project_properties(
+        page_id="page-1",
+        props={
+            "기여자": ["U001", "U002"],
+            "의존 프로젝트": ["page-a", "page-b"],
+        },
+    )
+
+    kwargs = mock_client.pages.update.call_args.kwargs
+    sent = kwargs["properties"]
+    assert sent["기여자"] == {"people": [{"id": "U001"}, {"id": "U002"}]}
+    assert sent["의존 프로젝트"] == {"relation": [{"id": "page-a"}, {"id": "page-b"}]}
+
+
+def test_update_project_properties_rejects_unknown_property():
+    from services.notion import update_project_properties
+
+    with pytest.raises(ValueError, match="허용되지 않는 속성"):
+        update_project_properties(page_id="page-1", props={"제목": "새 제목"})

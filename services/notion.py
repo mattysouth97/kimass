@@ -422,3 +422,54 @@ def db_query_projects(filter: dict, limit: int = 10, db_id: str | None = None) -
             break
         cursor = resp.get("next_cursor")
     return out
+
+
+# ---------------------------------------------------------------------------
+# KB-capture: 프로젝트 DB property update
+# ---------------------------------------------------------------------------
+
+# Only these properties may be written by update_project_properties. The
+# safety boundary from the May 11 spec is preserved for human-owned props
+# (제목, 한 줄 설명, 담당자, 부서, 시작일, 목표 완료일, 마일스톤) — bot must
+# never overwrite those.
+_BOT_WRITABLE_PROJECT_PROPS = frozenset({
+    "단계",
+    "진행상황",
+    "마지막 업데이트",
+    "기여자",
+    "의존 프로젝트",
+})
+
+
+def _build_property_payload(name: str, value):
+    """Convert a Python value to a Notion property update payload.
+
+    Property type is determined by name (the 프로젝트 DB schema is fixed).
+    """
+    if name in ("단계", "진행상황"):
+        return {"select": {"name": value}}
+    if name == "마지막 업데이트":
+        return {"date": {"start": value}}
+    if name == "기여자":
+        return {"people": [{"id": uid} for uid in value]}
+    if name == "의존 프로젝트":
+        return {"relation": [{"id": pid} for pid in value]}
+    raise ValueError(f"내부 오류: 알 수 없는 속성 이름 {name!r}")
+
+
+def update_project_properties(page_id: str, props: dict) -> dict:
+    """Update typed properties on a project page.
+
+    Only bot-writable properties are allowed; raises ValueError on any other.
+    Returns {"updated_props": [property names that were sent]}.
+    """
+    not_allowed = set(props.keys()) - _BOT_WRITABLE_PROJECT_PROPS
+    if not_allowed:
+        raise ValueError(
+            f"허용되지 않는 속성: {sorted(not_allowed)}. "
+            f"봇은 다음 속성만 쓸 수 있습니다: {sorted(_BOT_WRITABLE_PROJECT_PROPS)}"
+        )
+
+    payload = {name: _build_property_payload(name, value) for name, value in props.items()}
+    _client.pages.update(page_id=page_id, properties=payload)
+    return {"updated_props": list(props.keys())}
