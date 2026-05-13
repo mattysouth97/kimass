@@ -12,7 +12,10 @@ def _mock_query_response(items):
 
 @patch("services.notion._client")
 def test_db_query_projects_returns_normalized_records(mock_client):
-    mock_client.databases.query.return_value = _mock_query_response([
+    mock_client.databases.retrieve.return_value = {
+        "data_sources": [{"id": "test-ds-id", "name": "프로젝트"}],
+    }
+    mock_client.data_sources.query.return_value = _mock_query_response([
         {
             "id": "page-1",
             "url": "https://notion.so/page-1",
@@ -44,7 +47,10 @@ def test_db_query_projects_returns_normalized_records(mock_client):
 @patch("services.notion._client")
 def test_db_query_projects_handles_missing_properties(mock_client):
     """A row with no 담당자 or no 마지막 업데이트 must not crash."""
-    mock_client.databases.query.return_value = _mock_query_response([
+    mock_client.databases.retrieve.return_value = {
+        "data_sources": [{"id": "test-ds-id", "name": "프로젝트"}],
+    }
+    mock_client.data_sources.query.return_value = _mock_query_response([
         {
             "id": "page-2",
             "url": "https://notion.so/page-2",
@@ -67,7 +73,10 @@ def test_db_query_projects_handles_missing_properties(mock_client):
 @patch("services.notion._client")
 def test_db_query_projects_paginates(mock_client):
     """Two-page response is drained into a single list."""
-    mock_client.databases.query.side_effect = [
+    mock_client.databases.retrieve.return_value = {
+        "data_sources": [{"id": "test-ds-id", "name": "프로젝트"}],
+    }
+    mock_client.data_sources.query.side_effect = [
         {"results": [{"id": "p1", "url": "", "properties": {}}], "has_more": True, "next_cursor": "cur1"},
         {"results": [{"id": "p2", "url": "", "properties": {}}], "has_more": False, "next_cursor": None},
     ]

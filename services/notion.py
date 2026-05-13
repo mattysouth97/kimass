@@ -387,23 +387,48 @@ def _render_project_property(prop: dict):
     return renderer(prop)
 
 
-def db_query_projects(filter: dict, limit: int = 10, db_id: str | None = None) -> list[dict]:
-    """Query the 프로젝트 database with a Notion filter object.
+# Cached after first lookup. Resolved once per process from
+# databases.retrieve(database_id).data_sources[0].id.
+_PROJECTS_DATA_SOURCE_ID: str | None = None
+
+
+def _projects_data_source_id() -> str:
+    """Resolve the data source ID for the 프로젝트 database. Cached for the process.
+
+    Modern Notion API (2024+) routes queries through data_sources, not databases
+    directly; each database has one or more data sources. We use the first.
+    """
+    global _PROJECTS_DATA_SOURCE_ID
+    if _PROJECTS_DATA_SOURCE_ID is not None:
+        return _PROJECTS_DATA_SOURCE_ID
+    db = _client.databases.retrieve(database_id=_projects_db_id())
+    sources = db.get("data_sources", [])
+    if not sources:
+        raise RuntimeError(
+            "프로젝트 데이터베이스에 data_source가 없습니다. "
+            f"DB ID: {_projects_db_id()}"
+        )
+    _PROJECTS_DATA_SOURCE_ID = sources[0]["id"]
+    return _PROJECTS_DATA_SOURCE_ID
+
+
+def db_query_projects(filter: dict, limit: int = 10, data_source_id: str | None = None) -> list[dict]:
+    """Query the 프로젝트 database via the data_sources endpoint.
 
     Returns a list of normalized records with keys: id, url, 제목, 단계, 진행상황,
     담당자, 마지막 업데이트. Missing properties default to "" (or None for 담당자).
-    Pagination is drained automatically; `limit` is a soft cap on returned rows.
+    Pagination drained automatically; limit is a soft cap.
     """
-    target_db = db_id or _projects_db_id()
+    target = data_source_id or _projects_data_source_id()
     out: list[dict] = []
     cursor = None
     while True:
-        kwargs = {"database_id": target_db, "page_size": min(limit, 100)}
+        kwargs = {"data_source_id": target, "page_size": min(limit, 100)}
         if filter:
             kwargs["filter"] = filter
         if cursor:
             kwargs["start_cursor"] = cursor
-        resp = _client.databases.query(**kwargs)
+        resp = _client.data_sources.query(**kwargs)
         for item in resp.get("results", []):
             props = item.get("properties", {})
             record = {
