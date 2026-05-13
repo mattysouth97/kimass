@@ -45,6 +45,8 @@ Notion 사용 가이드:
 - 페이지 본문에 내용 추가: notion_append_blocks로 마크다운 내용을 추가하세요.
 - 페이지 보관 처리(삭제): notion_archive_page로 페이지를 아카이브하세요. Notion API는 hard-delete를 제공하지 않으며, 보관된 페이지는 30일 이내에 사용자가 Notion UI에서 복구할 수 있습니다.
 - 깊은 외부 조사: 단순 web_search 이상의 자율적 경쟁사·정부 과제 조사가 필요하면 delegate_to_manus로 Manus에 위임하세요. Manus가 결과를 Notion에 기록하면 notion_query_database로 가져올 수 있습니다.
+- 웹 검색: web_search로 외부 자료(기사, 정부 공고, 산업 동향)를 찾으세요. 핵심 키워드를 ko-KR locale로 검색합니다.
+- 웹 페이지 읽기: web_fetch로 특정 URL의 본문을 가져오세요 (HTML은 자동으로 텍스트로 변환). web_search 결과 중 깊이 읽어야 할 페이지에 사용하세요.
 
 응답할 때 항상 출처 페이지의 URL을 인용하세요. 마지막 수정일이 오래된 경우 freshness_note를 그대로 전달하세요."""
 

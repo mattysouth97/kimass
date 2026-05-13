@@ -237,7 +237,7 @@ def test_run_uses_design_profile_for_design_intent(monkeypatch):
         agent_mod.run(user_text="Figma 시안 검토 부탁", thread_ts="T2")
 
     tool_names = {t["name"] for t in captured["tools"]}
-    assert tool_names == {"ask_user_question"}
+    assert tool_names == {"ask_user_question", "web_search", "web_fetch"}
     assert "디자인" in captured["system"]
 
 
@@ -251,6 +251,28 @@ def test_dispatch_archive_page(mock_notion):
     mock_notion.archive_page.assert_called_once_with(page_id="abc-123")
     assert result["type"] == "tool_result"
     assert "archived" in result["content"]
+
+
+@patch("services.agent.web_fetch")
+def test_dispatch_web_fetch(mock_web_fetch):
+    mock_web_fetch.fetch.return_value = {
+        "url": "https://example.com",
+        "status": 200,
+        "content_type": "text/html",
+        "title": "Example",
+        "text": "Hello world",
+        "truncated": False,
+    }
+    dispatch = _make_dispatch()
+
+    result = _execute_tool(
+        _tool_use("web_fetch", {"url": "https://example.com"}),
+        dispatch,
+    )
+
+    mock_web_fetch.fetch.assert_called_once_with(url="https://example.com")
+    assert result["type"] == "tool_result"
+    assert "Hello world" in result["content"]
 
 
 @patch("services.agent.manus")

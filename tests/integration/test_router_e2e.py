@@ -45,4 +45,4 @@ def test_e2e_design_message_uses_design_profile():
     assert "디자인" in captured["system"]
     assert "Figma" in captured["system"]
     tool_names = {t["name"] for t in captured["tools"]}
-    assert tool_names == {"ask_user_question"}
+    assert tool_names == {"ask_user_question", "web_search", "web_fetch"}

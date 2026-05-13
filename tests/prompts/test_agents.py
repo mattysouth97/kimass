@@ -21,4 +21,4 @@ def test_design_profile_shape():
     assert "디자인" in DESIGN_AGENT_PROFILE["system_prompt"]
     assert "Figma" in DESIGN_AGENT_PROFILE["system_prompt"]
     tool_names = {t["name"] for t in DESIGN_AGENT_PROFILE["tools"]}
-    assert tool_names == {"ask_user_question"}
+    assert tool_names == {"ask_user_question", "web_search", "web_fetch"}

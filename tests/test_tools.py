@@ -17,6 +17,8 @@ _LEGACY_NAMES = {
     "notion_query_database",
     "notion_update_page_properties",
     "notion_archive_page",
+    "web_search",
+    "web_fetch",
     "delegate_to_manus",
     "ask_user_question",
 }
@@ -25,7 +27,6 @@ _RFP_NAMES = {
     "extract_rfp",
     "compose_hwpx_draft",
     "upload_hwpx_to_thread",
-    "web_search",
     "slack_search_history",
 }
 
@@ -48,7 +49,7 @@ def test_expected_tools_declared_rfp_mode(monkeypatch):
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
     assert names == _ALL_NAMES
     assert len(names) == len(prompts.tools.NOTION_TOOLS)
-    assert len(prompts.tools.NOTION_TOOLS) == 15
+    assert len(prompts.tools.NOTION_TOOLS) == 16
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.tools)
@@ -126,13 +127,13 @@ def test_slack_search_history_schema_matches_function_signature(monkeypatch):
     importlib.reload(prompts.tools)
 
 
-def test_writer_mode_registers_5_rfp_tools(monkeypatch):
-    """Writer mode registers the same 5 RFP tools as autonomous mode."""
+def test_writer_mode_registers_4_rfp_tools(monkeypatch):
+    """Writer mode registers 4 RFP-specific tools (web_search moved to legacy)."""
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
     importlib.reload(prompts.tools)
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
-    assert len(names) == 15
+    assert len(names) == 16
     assert "compose_hwpx_draft" in names
     assert "extract_rfp" in names
     assert "upload_hwpx_to_thread" in names

@@ -15,7 +15,7 @@ from anthropic import Anthropic
 
 from prompts.agents.planning_agent import PLANNING_AGENT_PROFILE
 from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
-from services import notion, g2b, manus
+from services import notion, g2b, manus, web_search, web_fetch
 from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
 import json
@@ -203,18 +203,17 @@ def _build_dispatch(ctx: dict) -> dict[str, Callable]:
         "notion_query_database":         lambda inp: notion.query_database(**inp),
         "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
         "notion_archive_page":           lambda inp: notion.archive_page(**inp),
+        "web_search":                    lambda inp: web_search.web_search(**inp),
+        "web_fetch":                     lambda inp: web_fetch.fetch(**inp),
         "delegate_to_manus":             lambda inp: manus.delegate_task(**inp),
     }
 
-    # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 5 RFP tools.
+    # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 4 RFP tools.
     if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1" or os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
-        from services import web_search as _web_search_mod
         from services import slack_history as _slack_history_mod
         from services import rfp_extract as _rfp_extract_mod
         from services import propose_pipeline as _propose_pipeline_mod
         from services import slack_upload as _slack_upload_mod
-
-        dispatch["web_search"] = lambda inp: _web_search_mod.web_search(**inp)
 
         dispatch["extract_rfp"] = lambda inp: _rfp_extract_mod.extract_rfp(**inp)
 

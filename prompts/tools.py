@@ -176,6 +176,53 @@ _LEGACY_TOOLS = [
         },
     },
     {
+        "name": "web_search",
+        "description": "인터넷 웹 검색을 수행합니다. "
+                       "사용자가 직접 최신 정보나 외부 자료를 요청할 때 호출합니다. "
+                       "locale 기본값은 'ko-KR'이며 한국어 검색에 최적화되어 있습니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "검색어.",
+                },
+                "max_results": {
+                    "type": "integer",
+                    "description": "반환할 최대 결과 수 (1-20, 기본 8).",
+                    "default": 8,
+                },
+                "locale": {
+                    "type": "string",
+                    "description": "검색 로케일 (기본 'ko-KR').",
+                    "default": "ko-KR",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "web_fetch",
+        "description": "공개 URL의 내용을 텍스트로 가져옵니다. HTML 페이지, 기사, 정부 공고, "
+                       "디자인 가이드, 외부 문서 등을 읽을 때 사용하세요. web_search 결과 중 "
+                       "특정 URL을 깊이 읽고 싶을 때 자주 web_search → web_fetch 순으로 호출합니다. "
+                       "최대 5MB까지 다운로드하며, 기본 8000자까지 반환합니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "가져올 페이지의 HTTP/HTTPS URL.",
+                },
+                "max_chars": {
+                    "type": "integer",
+                    "description": "반환 텍스트의 최대 길이 (기본 8000).",
+                },
+            },
+            "required": ["url"],
+        },
+    },
+    {
         "name": "delegate_to_manus",
         "description": "경쟁사 발굴이나 정부 과제 검색을 Manus에 위임합니다. "
                        "Manus가 자율적으로 깊이 있는 조사를 수행하고 결과를 Notion에 기록합니다. "
@@ -286,33 +333,6 @@ _RFP_TOOLS = [
                 },
             },
             "required": ["hwpx_path"],
-        },
-    },
-    {
-        "name": "web_search",
-        "description": "인터넷 웹 검색을 수행합니다. "
-                       "compose_hwpx_draft 파이프라인 내부에서 시장 조사·경쟁사 분석·최신 정책 정보 수집에 자동으로 사용되지만, "
-                       "사용자가 직접 최신 정보나 외부 자료를 요청할 때도 호출할 수 있습니다. "
-                       "locale 기본값은 'ko-KR'이며 한국어 검색에 최적화되어 있습니다.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "검색어.",
-                },
-                "max_results": {
-                    "type": "integer",
-                    "description": "반환할 최대 결과 수 (1-20, 기본 8).",
-                    "default": 8,
-                },
-                "locale": {
-                    "type": "string",
-                    "description": "검색 로케일 (기본 'ko-KR').",
-                    "default": "ko-KR",
-                },
-            },
-            "required": ["query"],
         },
     },
     {
