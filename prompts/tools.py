@@ -158,6 +158,24 @@ _LEGACY_TOOLS = [
         },
     },
     {
+        "name": "notion_archive_page",
+        "description": "Notion 페이지를 보관 처리(아카이브, soft-delete)합니다. "
+                       "Notion API는 hard-delete를 제공하지 않으므로, 페이지를 archived=True로 표시합니다. "
+                       "보관된 페이지는 사용자가 30일 이내에 Notion UI에서 복구할 수 있습니다. "
+                       "사용자가 '삭제', '아카이브', '보관', '제거'를 요청할 때 사용하세요. "
+                       "반환값에 id와 archived=true가 포함됩니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "page_id": {
+                    "type": "string",
+                    "description": "보관 처리할 페이지의 ID (UUID 또는 하이픈 없는 32자리).",
+                },
+            },
+            "required": ["page_id"],
+        },
+    },
+    {
         "name": "ask_user_question",
         "description": "사용자에게 명확한 답이 필요한 질문을 합니다. "
                        "요청이 모호하거나, 검색 결과 중 어느 것을 선택할지 불분명하거나, "

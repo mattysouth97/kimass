@@ -202,6 +202,7 @@ def _build_dispatch(ctx: dict) -> dict[str, Callable]:
         "g2b_search_bids":               lambda inp: g2b.search_bids(**inp),
         "notion_query_database":         lambda inp: notion.query_database(**inp),
         "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
+        "notion_archive_page":           lambda inp: notion.archive_page(**inp),
     }
 
     # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 5 RFP tools.
