@@ -549,3 +549,17 @@ def clear_section(page_id: str, heading_text: str) -> dict:
     for cid in children:
         _client.blocks.delete(block_id=cid)
     return {"cleared_block_count": len(children), "snapshot": children_md}
+
+
+def replace_body_section(page_id: str, heading_text: str, new_markdown: str) -> dict:
+    """Clear the named section and append the new markdown in its place.
+
+    Returns {replaced_block_count, snapshot}. Composes clear_section + append_to_section
+    so the snapshot-and-restore property of clear_section is preserved end-to-end.
+    """
+    clear_result = clear_section(page_id, heading_text)
+    append_to_section(page_id, heading_text, new_markdown)
+    return {
+        "replaced_block_count": clear_result["cleared_block_count"],
+        "snapshot":             clear_result["snapshot"],
+    }

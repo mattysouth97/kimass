@@ -219,3 +219,29 @@ def test_clear_section_deletes_all_children_until_next_heading(mock_client):
     assert any("entry 2" in s for s in out["snapshot"])
     delete_calls = [c.kwargs["block_id"] for c in mock_client.blocks.delete.call_args_list]
     assert delete_calls == ["p-1", "p-2"]
+
+
+@patch("services.notion._client")
+def test_replace_body_section_clears_then_appends(mock_client):
+    mock_client.blocks.children.list.return_value = {
+        "results": [
+            _heading_block("📋 현황 요약", block_id="h-summary"),
+            _paragraph_block("old text",     block_id="p-old"),
+            _heading_block("📝 업데이트 로그", block_id="h-log"),
+        ],
+        "has_more": False,
+    }
+    mock_client.blocks.children.append.return_value = {"results": [{"id": "p-new"}]}
+
+    from services.notion import replace_body_section
+
+    out = replace_body_section(
+        page_id="page-1",
+        heading_text="📋 현황 요약",
+        new_markdown="새로운 현황 요약 본문",
+    )
+
+    assert out["replaced_block_count"] == 1
+    assert "old text" in out["snapshot"][0]
+    mock_client.blocks.delete.assert_called_once_with(block_id="p-old")
+    mock_client.blocks.children.append.assert_called_once()
