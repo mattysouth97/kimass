@@ -1,6 +1,7 @@
 """김비서 system prompt (한국어)."""
 
 import os
+from pathlib import Path
 
 _rfp_autonomous = os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1"
 _rfp_writer = os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1"
@@ -368,11 +369,46 @@ _FOOTER = """## 출처 표기 규칙
 - <https://notion.so/def456|구 EMS 정책 문서> — 수정: 2024-02-15
   ⚠ 마지막 수정: 약 15개월 전. 정보가 오래되었을 수 있으니 확인이 필요합니다."""
 
+_METHODOLOGY_PATH = Path(__file__).parent / "korean_rfp_methodology.md"
+try:
+    _RFP_METHODOLOGY = _METHODOLOGY_PATH.read_text(encoding="utf-8")
+except (FileNotFoundError, OSError):
+    _RFP_METHODOLOGY = ""
+
+_KIMBISEO_METHODOLOGY_BRIDGE = """## kimbiseo 환경 적응 (방법론 적용 시)
+
+아래에 첨부된 한국 공공 SW사업 제안서 작성 방법론은 일반 Claude 환경(/mnt/user-data/, /mnt/skills/ 등)을 가정합니다. kimbiseo Slack 봇 환경에서는 다음과 같이 매핑됩니다:
+
+| 방법론 원문 표현 | kimbiseo에서 실제 사용 |
+|---|---|
+| `/mnt/user-data/uploads/` 파일 경로 | `THREAD_FILE_CACHE`의 'path' (시스템 안내 노트로 자동 주입됨) |
+| `extract-text` 스킬 | `extract_rfp(source_kind=..., source_value=...)` 도구 |
+| `pdftotext` / `pdf-reading` 스킬 | `extract_rfp(source_kind='pdf_path', ...)` |
+| `conversation_search` | `slack_search_history` 또는 `notion_search` |
+| `/mnt/skills/public/docx/` Word 출력 | 현재 환경은 **`.hwpx` (Hancom 호환) 출력만 지원**. `compose_hwpx_draft` 도구 사용. Word/PPT/Excel 산출물은 향후 추가 예정. |
+| `xlsx` 스킬로 RTM 엑셀 | 현재 미지원. RTM은 본문에 마크다운 표로 포함하세요. |
+| `pptx` 스킬로 요약 슬라이드 | 현재 미지원. 요약은 Slack 메시지로 인라인 제공하세요. |
+| 스킬 사전 `view` 단계 (0-6) | 해당 없음 — 도구는 이미 시스템 프롬프트에 등록됨. 건너뛰세요. |
+
+**최종 산출물**: `compose_hwpx_draft` 한 번 호출로 `.hwp` 파일 생성 → `upload_hwpx_to_thread`로 Slack 스레드에 업로드. 본문은 한국어 마크다운으로 작성하면 자동으로 HWPX로 변환됩니다.
+
+**저작권 규칙은 그대로 적용**: 한 출처에서 15단어 이상 직접 인용 금지, 요구사항 ID 본문 인라인 인용, 모호 표현 금지.
+
+아래 방법론을 위 매핑을 적용해 따르세요.
+
+---
+
+"""
+
 _sections = [_HEADER, _SLACK_FORMATTING_SECTION, _NOTION_SECTION, _G2B_SECTION]
 if _rfp_autonomous:
     _sections.append(_RFP_SECTION)
+    if _RFP_METHODOLOGY:
+        _sections.append(_KIMBISEO_METHODOLOGY_BRIDGE + _RFP_METHODOLOGY)
 elif _rfp_writer:
     _sections.append(_RFP_WRITER_SECTION)
+    if _RFP_METHODOLOGY:
+        _sections.append(_KIMBISEO_METHODOLOGY_BRIDGE + _RFP_METHODOLOGY)
 _sections.append(_FOOTER)
 
 SYSTEM_PROMPT_KR = "\n\n".join(_sections)
