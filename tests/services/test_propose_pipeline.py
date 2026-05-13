@@ -50,6 +50,7 @@ from services.propose_pipeline import (
     _lint_and_retry,
     _compose_hwpx,
     _build_summary,
+    _post_progress,
 )
 from services.run_budget import RunBudget
 from services.run_context import RunContext
@@ -757,3 +758,47 @@ class TestMissingReferencesDirRaisesRuntimeError:
         assert ".env 또는 환경 변수를 확인하세요" in msg
         # Must NOT be a ProposePipelineNeedsInputError (that's user-recoverable)
         assert not isinstance(exc_info.value, ProposePipelineNeedsInputError)
+
+
+# ---------------------------------------------------------------------------
+# Test 12: progress signals
+# ---------------------------------------------------------------------------
+
+class TestProgressSignals:
+    def test_post_progress_calls_slack_when_client_present(self):
+        mock_client = MagicMock()
+        ctx = RunContext(
+            thread_ts="T1",
+            channel_id="C1",
+            slack_client=mock_client,
+            budget=RunBudget(),
+        )
+        _post_progress(ctx, step=3, total=9, label="외부 자료 수집")
+        mock_client.chat_postMessage.assert_called_once()
+        call_kwargs = mock_client.chat_postMessage.call_args.kwargs
+        assert call_kwargs["channel"] == "C1"
+        assert call_kwargs["thread_ts"] == "T1"
+        assert "단계 3/9" in call_kwargs["text"]
+        assert "외부 자료 수집" in call_kwargs["text"]
+
+    def test_post_progress_silent_when_slack_client_none(self):
+        ctx = RunContext(
+            thread_ts="T1",
+            channel_id="C1",
+            slack_client=None,
+            budget=RunBudget(),
+        )
+        # Must not raise even though slack_client is None
+        _post_progress(ctx, step=1, total=9, label="시작")
+
+    def test_post_progress_includes_eta_when_provided(self):
+        mock_client = MagicMock()
+        ctx = RunContext(
+            thread_ts="T1",
+            channel_id="C1",
+            slack_client=mock_client,
+            budget=RunBudget(),
+        )
+        _post_progress(ctx, step=1, total=9, label="시작", eta_seconds=25 * 60)
+        text = mock_client.chat_postMessage.call_args.kwargs["text"]
+        assert "25분" in text

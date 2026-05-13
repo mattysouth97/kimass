@@ -60,6 +60,39 @@ _CANONICAL_SECTIONS = [
 _REQUIRED_FIELDS = ["pricing", "team", "differentiators", "win_themes"]
 
 
+def _post_progress(
+    ctx: "RunContext",
+    step: int,
+    total: int,
+    label: str,
+    eta_seconds: int | None = None,
+) -> None:
+    """Post a brief Korean phase-progress update to the Slack thread.
+
+    No-op when ctx.slack_client or ctx.channel_id is None (e.g., tests,
+    or runs outside the assistant flow). Failures are logged but never
+    re-raised — the compose pipeline must not crash on a Slack hiccup.
+
+    Format: ``단계 step/total · label (예상 잔여 Xm)``. ETA is omitted when
+    eta_seconds is None.
+    """
+    if ctx.slack_client is None or ctx.channel_id is None:
+        return
+    eta_str = ""
+    if eta_seconds and eta_seconds > 0:
+        eta_min = max(1, round(eta_seconds / 60))
+        eta_str = f" (예상 잔여 {eta_min}분)"
+    text = f"단계 {step}/{total} · {label}{eta_str}"
+    try:
+        ctx.slack_client.chat_postMessage(
+            channel=ctx.channel_id,
+            thread_ts=ctx.thread_ts,
+            text=text,
+        )
+    except Exception as e:
+        _log.warning("_post_progress failed: %s: %s", type(e).__name__, e)
+
+
 def _text_from_doc(doc) -> str:
     """Extract plain text from a parsed document value.
 
@@ -605,12 +638,22 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     phase_timings: dict = {}
     budget = ctx.budget
 
+    # Progress 1/9 — RFP 추출 시작
+    _post_progress(ctx, step=1, total=9, label="RFP 추출 시작", eta_seconds=25 * 60)
+
     # Step 2: parallel parsers
     t0 = time.perf_counter()
     budget.start("research")
+
+    # Progress 2/9 — 회사 자료·외부 자료 수집
+    _post_progress(ctx, step=2, total=9, label="회사 자료·외부 자료 수집")
+
     parsed = _parsers_parallel(intake)
     budget.check("research")
     phase_timings["parsers_ms"] = int((time.perf_counter() - t0) * 1000)
+
+    # Progress 3/9 — 사업 구조 분석
+    _post_progress(ctx, step=3, total=9, label="사업 구조 분석 (RFP 섹션 추출 중)")
 
     # Step 3: RFP structure extraction
     t1 = time.perf_counter()
@@ -634,16 +677,25 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
         )
         intake[field] = "[확인 필요]"
 
+    # Progress 4/9 — 역량 매핑
+    _post_progress(ctx, step=4, total=9, label="역량 매핑 (회사 자료 ↔ RFP 섹션 대조)")
+
     # Step 5: capability mapping
     t2 = time.perf_counter()
     budget.start("draft")
     _capability_mapping(rfp, parsed)  # result used implicitly in outline
     phase_timings["capability_ms"] = int((time.perf_counter() - t2) * 1000)
 
+    # Progress 5/9 — 개요 작성
+    _post_progress(ctx, step=5, total=9, label="개요 작성 중", eta_seconds=12 * 60)
+
     # Step 6: outline generation + approval gate (inherits ask_user_question seam)
     t3 = time.perf_counter()
     outline = _generate_outline(rfp, parsed)
     phase_timings["outline_ms"] = int((time.perf_counter() - t3) * 1000)
+
+    # Progress 6/9 — 본문 작성
+    _post_progress(ctx, step=6, total=9, label="본문 작성 중 (섹션별 초안 생성)", eta_seconds=6 * 60)
 
     # Step 7: draft expansion
     t4 = time.perf_counter()
@@ -651,10 +703,16 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     proposal_md = _expand_draft(outline, parsed)
     phase_timings["draft_ms"] = int((time.perf_counter() - t4) * 1000)
 
+    # Progress 7/9 — 출처 검증
+    _post_progress(ctx, step=7, total=9, label="출처 검증 (citation lint)")
+
     # Step 8: citation lint + optional retry
     t5 = time.perf_counter()
     proposal_md, unsourced_ratio = _lint_and_retry(proposal_md)
     phase_timings["lint_ms"] = int((time.perf_counter() - t5) * 1000)
+
+    # Progress 8/9 — HWPX 변환
+    _post_progress(ctx, step=8, total=9, label="HWPX 변환 및 문서 검증")
 
     # Step 9: HWPX compose via hwpx_runner
     t6 = time.perf_counter()
@@ -662,6 +720,9 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     hwpx_path = _compose_hwpx(proposal_md, ctx)
     budget.check("compose")
     phase_timings["compose_ms"] = int((time.perf_counter() - t6) * 1000)
+
+    # Progress 9/9 — 업로드 준비 완료
+    _post_progress(ctx, step=9, total=9, label="업로드 준비 완료")
 
     result = {
         "hwpx_path": str(hwpx_path),
