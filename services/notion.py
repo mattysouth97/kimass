@@ -532,3 +532,25 @@ def update_page_properties(page_id: str, props: dict) -> dict:
         _client.pages.update(page_id=page_id, properties=payload)
 
     return {"updated": list(payload.keys()), "skipped": skipped}
+
+
+def archive_page(page_id: str) -> dict:
+    """Archive (soft-delete) a Notion page.
+
+    Notion treats archival as a property update with archived=True. The
+    page is hidden from views but recoverable via the Notion UI for 30
+    days. There is no hard-delete API.
+
+    Args:
+        page_id: The Notion page ID (UUID or hyphen-free 32-char).
+
+    Returns:
+        Dict with id, archived (always True on success), and url
+        (may be empty if Notion omits it in the response).
+    """
+    resp = _client.pages.update(page_id=page_id, archived=True)
+    return {
+        "id": resp["id"],
+        "archived": True,
+        "url": resp.get("url", ""),
+    }
