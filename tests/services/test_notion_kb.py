@@ -234,7 +234,8 @@ class TestComposeHwpDraftAppendsNotionBackupUrl:
             "differentiators": "diff",
             "win_themes": "win",
         }
-        ctx = {"budget": RunBudget(), "output_dir": str(tmp_path)}
+        from services.run_context import RunContext
+        ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=RunBudget())
 
         # Mock Anthropic client
         mock_client = MagicMock()

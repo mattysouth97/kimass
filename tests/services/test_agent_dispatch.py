@@ -3,8 +3,11 @@ to the right services.notion function."""
 
 from unittest.mock import patch, MagicMock
 
+import pytest
+
 from services.agent import _execute_tool, _build_dispatch
 from services.run_budget import RunBudget
+from services.run_context import RunContext
 
 
 def _tool_use(name: str, input_: dict, id_: str = "tu_1"):
@@ -18,12 +21,12 @@ def _tool_use(name: str, input_: dict, id_: str = "tu_1"):
 
 def _make_dispatch(**overrides):
     """Build a minimal dispatch dict for pure-tool tests."""
-    ctx = {
-        "thread_ts": "T1",
-        "channel_id": None,
-        "slack_client": None,
-        "budget": RunBudget(),
-    }
+    ctx = RunContext(
+        thread_ts="T1",
+        channel_id=None,
+        slack_client=None,
+        budget=RunBudget(),
+    )
     d = _build_dispatch(ctx)
     d.update(overrides)
     return d
@@ -157,7 +160,7 @@ def test_dispatch_tool_error_sanitized_in_response():
     from services.agent import _execute_tool, _build_dispatch
     from services.run_budget import RunBudget
 
-    ctx = {"thread_ts": "T1", "channel_id": None, "slack_client": None, "budget": RunBudget()}
+    ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=RunBudget())
     dispatch = _build_dispatch(ctx)
     # Inject a handler that raises with a token in the message
     dispatch["notion_search"] = lambda inp: (_ for _ in ()).throw(
@@ -170,6 +173,14 @@ def test_dispatch_tool_error_sanitized_in_response():
     assert "xoxb-" not in result["content"]
     assert "https://" not in result["content"]
     assert "[token-redacted]" in result["content"] or "[url-redacted]" in result["content"]
+
+
+def test_run_context_is_frozen():
+    """RunContext must be immutable — mutation raises FrozenInstanceError."""
+    import dataclasses
+    ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=RunBudget())
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ctx.channel_id = "C2"  # type: ignore[misc]
 
 
 def test_select_model_defaults_to_sonnet(monkeypatch):

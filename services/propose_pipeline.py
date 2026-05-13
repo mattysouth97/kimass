@@ -26,6 +26,7 @@ from anthropic import Anthropic
 
 from services import hwpx_runner
 from services import notion_kb
+from services.run_context import RunContext
 
 _log = logging.getLogger("kimbiseo.propose_pipeline")
 
@@ -521,9 +522,14 @@ def _lint_and_retry(proposal_md: str) -> tuple[str, float]:
 # ---------------------------------------------------------------------------
 
 
-def _compose_hwpx(proposal_md: str, ctx: dict) -> Path:
+def _compose_hwpx(proposal_md: str, ctx) -> Path:
     """Write proposal.md to temp, run md_parser → xml_writer → build("proposal")."""
-    output_dir = Path(ctx.get("output_dir", tempfile.gettempdir()))
+    # Support both RunContext (attribute access) and plain dict (legacy tests for internal helper)
+    if isinstance(ctx, dict):
+        _out = ctx.get("output_dir")
+    else:
+        _out = getattr(ctx, "output_dir", None)
+    output_dir = Path(_out or tempfile.gettempdir())
     output_dir.mkdir(parents=True, exist_ok=True)
 
     md_path = output_dir / "proposal.md"
@@ -569,14 +575,13 @@ def _build_summary(rfp: dict, outline: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def compose_hwp_draft(intake: dict, *, ctx: dict) -> dict:
+def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     """Korean RFP→draft pipeline entry point.
 
     Args:
         intake: Dict with keys like rfp_path, company_deck_path, pricing,
                 team, differentiators, win_themes, etc.
-        ctx: Runtime context dict with 'budget' (RunBudget instance) and
-             optionally 'output_dir' (str path).
+        ctx: RunContext instance with 'budget' (RunBudget) and channel fields.
 
     Returns:
         Dict with:
@@ -598,7 +603,7 @@ def compose_hwp_draft(intake: dict, *, ctx: dict) -> dict:
             raise ProposePipelineNeedsInputError(missing_fields=["company_deck_path"])
 
     phase_timings: dict = {}
-    budget = ctx["budget"]
+    budget = ctx.budget
 
     # Step 2: parallel parsers
     t0 = time.perf_counter()

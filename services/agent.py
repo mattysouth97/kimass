@@ -18,6 +18,7 @@ from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
 from services import notion, g2b, manus, web_search, web_fetch
 from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
+from services.run_context import RunContext
 from services.thread_state import STORE, ThreadStateStore
 import json
 
@@ -96,12 +97,12 @@ def run(
     profile = PLANNING_AGENT_PROFILE if profile_name == "planning" else DESIGN_AGENT_PROFILE
     _log.info(f"  agent profile selected: {profile_name}")
 
-    ctx = {
-        "thread_ts": thread_ts,
-        "channel_id": channel_id,
-        "slack_client": slack_client,
-        "budget": RunBudget(),
-    }
+    ctx = RunContext(
+        thread_ts=thread_ts,
+        channel_id=channel_id,
+        slack_client=slack_client,
+        budget=RunBudget(),
+    )
     dispatch = _build_dispatch(ctx)
 
     history = store.get_history(thread_ts)
@@ -178,7 +179,7 @@ def _raising_stub(name: str) -> Callable:
     return _raise
 
 
-def _build_dispatch(ctx: dict) -> dict[str, Callable]:
+def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
     """Build the tool dispatch dict for this run.
 
     Pure tools (no channel context needed) are always wired.
@@ -189,9 +190,9 @@ def _build_dispatch(ctx: dict) -> dict[str, Callable]:
     The ask_user_question tool is handled by the short-circuit in run() —
     it is NOT added to this dispatch.
     """
-    channel_id = ctx.get("channel_id")
-    thread_ts = ctx.get("thread_ts")
-    slack_client = ctx.get("slack_client")
+    channel_id = ctx.channel_id
+    thread_ts = ctx.thread_ts
+    slack_client = ctx.slack_client
 
     # Pure tools (no ctx needed) — always wired
     dispatch: dict[str, Callable] = {

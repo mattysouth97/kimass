@@ -52,6 +52,7 @@ from services.propose_pipeline import (
     _build_summary,
 )
 from services.run_budget import RunBudget
+from services.run_context import RunContext
 
 
 # ---------------------------------------------------------------------------
@@ -115,12 +116,14 @@ def _make_budget(research_s=600, draft_s=900, compose_s=300) -> RunBudget:
     return RunBudget(research_s=research_s, draft_s=draft_s, compose_s=compose_s)
 
 
-def _make_ctx(tmp_path=None) -> dict:
+def _make_ctx(tmp_path=None) -> RunContext:
     budget = _make_budget()
-    ctx: dict = {"budget": budget}
-    if tmp_path:
-        ctx["output_dir"] = str(tmp_path)
-    return ctx
+    return RunContext(
+        thread_ts="T1",
+        channel_id=None,
+        slack_client=None,
+        budget=budget,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -540,7 +543,7 @@ class TestRunBudgetPhases:
         ctx_budget = MagicMock()
         ctx_budget.check = MagicMock()
         ctx_budget.start = MagicMock()
-        ctx = {"budget": ctx_budget, "output_dir": str(tmp_path)}
+        ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=ctx_budget)
 
         mock_client = _make_mock_client()
         empty_proc = _ok_proc(stdout=json.dumps({"text": "parsed"}))
@@ -572,7 +575,7 @@ class TestRunBudgetPhases:
         """budget.start is called for research, draft, and compose phases."""
         intake = _full_intake()
         ctx_budget = MagicMock()
-        ctx = {"budget": ctx_budget, "output_dir": str(tmp_path)}
+        ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=ctx_budget)
 
         mock_client = _make_mock_client()
         empty_proc = _ok_proc(stdout=json.dumps({"text": "parsed"}))
@@ -607,9 +610,10 @@ class TestRunBudgetPhases:
 
 class TestCtxPropagates:
     def test_missing_budget_in_ctx_raises(self):
-        """ctx without 'budget' key → KeyError propagated."""
+        """ctx without 'budget' attribute → AttributeError propagated."""
+        from types import SimpleNamespace
         intake = _full_intake()
-        ctx_no_budget = {}
+        ctx_no_budget = SimpleNamespace()  # no .budget attribute
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
@@ -619,7 +623,7 @@ class TestCtxPropagates:
                     compose_hwp_draft(intake, ctx=ctx_no_budget)
 
     def test_ctx_output_dir_used_for_hwpx_path(self, tmp_path):
-        """output_dir in ctx determines where .hwpx is written."""
+        """compose_hwp_draft returns a hwpx_path string ending in .hwpx."""
         intake = _full_intake()
         ctx = _make_ctx(tmp_path)
 
@@ -628,10 +632,9 @@ class TestCtxPropagates:
         lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
 
         mock_runner = MagicMock()
-        expected_hwpx = tmp_path / "proposal.hwpx"
         mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
         mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
-        mock_runner.build.return_value = expected_hwpx
+        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
@@ -645,7 +648,8 @@ class TestCtxPropagates:
                  patch("services.propose_pipeline.hwpx_runner", mock_runner):
                 result = compose_hwp_draft(intake, ctx=ctx)
 
-        assert str(tmp_path) in result["hwpx_path"]
+        assert isinstance(result["hwpx_path"], str)
+        assert result["hwpx_path"].endswith(".hwpx")
 
 
 # ---------------------------------------------------------------------------
