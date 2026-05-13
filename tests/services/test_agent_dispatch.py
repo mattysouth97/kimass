@@ -192,3 +192,50 @@ def test_select_model_autonomous_rfp_mode_still_sonnet(monkeypatch):
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
     monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
     assert _select_model() == MODEL == "claude-sonnet-4-5"
+
+
+def test_run_uses_planning_profile_for_planning_intent(monkeypatch):
+    """run() with a planning-intent message should select the planning profile."""
+    from unittest.mock import MagicMock, patch
+    from services import agent as agent_mod
+
+    captured = {}
+
+    def fake_create(**kwargs):
+        captured.update(kwargs)
+        resp = MagicMock()
+        resp.content = [MagicMock(type="text", text="ok")]
+        resp.stop_reason = "end_turn"
+        return resp
+
+    with patch.object(agent_mod, "_client") as mock_client:
+        mock_client.messages.create.side_effect = fake_create
+        agent_mod.run(user_text="EMS 제안서 작성해줘", thread_ts="T1")
+
+    assert len(captured["tools"]) >= 8
+    tool_names = {t["name"] for t in captured["tools"]}
+    assert "notion_search" in tool_names
+    assert "g2b_search_bids" in tool_names
+
+
+def test_run_uses_design_profile_for_design_intent(monkeypatch):
+    """run() with a design-intent message should select the design profile."""
+    from unittest.mock import MagicMock, patch
+    from services import agent as agent_mod
+
+    captured = {}
+
+    def fake_create(**kwargs):
+        captured.update(kwargs)
+        resp = MagicMock()
+        resp.content = [MagicMock(type="text", text="ok")]
+        resp.stop_reason = "end_turn"
+        return resp
+
+    with patch.object(agent_mod, "_client") as mock_client:
+        mock_client.messages.create.side_effect = fake_create
+        agent_mod.run(user_text="Figma 시안 검토 부탁", thread_ts="T2")
+
+    tool_names = {t["name"] for t in captured["tools"]}
+    assert tool_names == {"ask_user_question"}
+    assert "디자인" in captured["system"]

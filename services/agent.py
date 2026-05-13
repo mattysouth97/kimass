@@ -13,9 +13,10 @@ import time
 from typing import Callable
 from anthropic import Anthropic
 
-from prompts.system_kr import SYSTEM_PROMPT_KR
-from prompts.tools import NOTION_TOOLS
+from prompts.agents.planning_agent import PLANNING_AGENT_PROFILE
+from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
 from services import notion, g2b
+from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
 import json
 
@@ -91,6 +92,10 @@ def run(
     run_started = time.perf_counter()
     _log.info(f"agent.run START thread={thread_ts[:10]}… text={user_text[:60]!r}")
 
+    profile_name = _classify_agent(user_text)
+    profile = PLANNING_AGENT_PROFILE if profile_name == "planning" else DESIGN_AGENT_PROFILE
+    _log.info(f"  agent profile selected: {profile_name}")
+
     ctx = {
         "thread_ts": thread_ts,
         "channel_id": channel_id,
@@ -108,11 +113,11 @@ def run(
         kwargs = {
             "model": _select_model(),
             "max_tokens": MAX_TOKENS,
-            "system": SYSTEM_PROMPT_KR,
+            "system": profile["system_prompt"],
             "messages": list(messages),    # shallow copy for test-stability
         }
         if not is_last:
-            kwargs["tools"] = NOTION_TOOLS
+            kwargs["tools"] = profile["tools"]
 
         anthropic_started = time.perf_counter()
         resp = _client.messages.create(**kwargs)

@@ -106,8 +106,9 @@ def _setup_rfp_modules(monkeypatch, refs_dir: Path):
     identity, which breaks pytest.raises(...) in other test modules
     that captured the original class reference at import time.
 
-    Also patches services.agent.NOTION_TOOLS to include the RFP tools
-    without reloading agent (which would re-bind _client and other singletons).
+    Also patches services.agent.PLANNING_AGENT_PROFILE["tools"] to include
+    the RFP tools without reloading agent (which would re-bind _client and
+    other singletons).
     """
     from services import propose_pipeline as pp
     from prompts.tools import _LEGACY_TOOLS, _RFP_TOOLS
@@ -115,7 +116,7 @@ def _setup_rfp_modules(monkeypatch, refs_dir: Path):
 
     monkeypatch.setattr(pp, "REFERENCES_DIR", refs_dir)
     monkeypatch.setattr(pp, "PROPOSE_SCRIPTS_DIR", refs_dir.parent / "scripts")
-    monkeypatch.setattr(agent_mod, "NOTION_TOOLS", _LEGACY_TOOLS + _RFP_TOOLS)
+    monkeypatch.setitem(agent_mod.PLANNING_AGENT_PROFILE, "tools", _LEGACY_TOOLS + _RFP_TOOLS)
     return pp
 
 
