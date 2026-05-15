@@ -5,6 +5,7 @@ from pathlib import Path
 
 _rfp_autonomous = os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1"
 _rfp_writer = os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1"
+_kms_primary = os.environ.get("KIMBISEO_KMS_PRIMARY") == "1"
 if _rfp_autonomous and _rfp_writer:
     raise RuntimeError(
         "KIMBISEO_ENABLE_RFP_MODE와 KIMBISEO_ENABLE_RFP_WRITER_MODE는 동시에 활성화할 수 없습니다. "
@@ -429,6 +430,40 @@ _FOOTER = """## 출처 표기 규칙
 - <https://notion.so/def456|구 EMS 정책 문서> — 수정: 2024-02-15
   ⚠ 마지막 수정: 약 15개월 전. 정보가 오래되었을 수 있으니 확인이 필요합니다."""
 
+_KMS_RULES_SECTION = """## KMS 활용 규칙 (research-flywheel)
+
+답변에 자료 조사가 필요할 때:
+""" + (
+"""- 먼저 kms_query 또는 kms_find_page로 기존 KMS 페이지를 확인하세요. 관련 페이지가 있으면 인용하여 답하세요.
+- KMS에 답이 없을 때 web_search 또는 deep_research를 호출하세요.
+- KIMBISEO_KMS_PRIMARY=1이 설정되어 있어 KMS가 우선됩니다.
+""" if _kms_primary else """- 우선 web_search 또는 deep_research로 외부 자료를 조사하세요. (현재 KMS가 충분히 갖춰지지 않았습니다.)
+- 환경변수 KIMBISEO_KMS_PRIMARY=1이 설정되면 먼저 kms_query 또는 kms_find_page로 KMS를 확인하도록 전환됩니다.
+- 그 동안에도 deep_research 결과는 자동으로 raw 형식으로 KMS에 기록되어 점차 KMS가 풍부해집니다.
+"""
+) + """
+**중요 — KMS 기록 시 사전 요약 금지:**
+- deep_research가 작성하는 KMS 페이지는 raw 형식 (출처 + 요약 본문) 그대로 기록됩니다.
+- 봇 측에서 추가로 요약·태그·인사이트 등을 미리 생성하지 마세요. (요약하지 않습니다.)
+- KMS의 자체 AI 파이프라인(KMSLinter / PageReviser)이 비동기로 요약(AI Summary)과 태그(Tags)를 채워넣습니다.
+- AI Summary, Tags 필드는 항상 비워둡니다.
+
+**출처 표기 (반드시):**
+- 외부 자료에서 가져온 모든 사실은 출처 URL과 함께 제시하세요.
+- 답변 끝에 출처 섹션을 두고 <URL|페이지 제목> 형식으로 인용하세요.
+- KMS 페이지를 참고했다면 답변 끝에 KMS 페이지 링크도 함께 인용하세요."""
+
+_BLOCK_KIT_DECISION_SECTION = """## 출력 형식 결정 규칙 (F-C 하이브리드)
+
+응답 내용의 형태에 따라 봇 출력 형식을 결정하세요:
+
+- **구조화된 결과 (Block Kit 사용)**: 조사 결과 (research_result_card), KMS 페이지 갱신 알림 (kms_update_card), 다단계 진행 상황 (progress_update_card), 캡처 확인 (capture_ack). 인용 링크·액션 버튼·다중 섹션 정보가 있는 경우.
+- **대화식 응답 (mrkdwn 사용)**: 짧은 확인 ("네, 알겠습니다."), 명확화 질문, 한두 문장의 답변. 단순 텍스트.
+
+결정 기준 한 줄: *결과에 인용·링크·액션 버튼·진행 표시가 있거나 다중 섹션이면 Block Kit; 단순 텍스트면 mrkdwn.*
+
+(이 규칙은 services/response_blocks.py의 composer 함수들과 짝을 이룹니다. 봇이 출력하는 형식을 결정한 뒤 listener가 Slack chat_postMessage 또는 say() 형식으로 적절히 라우팅합니다.)"""
+
 _METHODOLOGY_PATH = Path(__file__).parent / "korean_rfp_methodology.md"
 try:
     _RFP_METHODOLOGY = _METHODOLOGY_PATH.read_text(encoding="utf-8")
@@ -460,7 +495,7 @@ _KIMBISEO_METHODOLOGY_BRIDGE = """## kimbiseo 환경 적응 (방법론 적용 �
 
 """
 
-_sections = [_HEADER, _SLACK_FORMATTING_SECTION, _NOTION_SECTION, _G2B_SECTION]
+_sections = [_HEADER, _SLACK_FORMATTING_SECTION, _KMS_RULES_SECTION, _BLOCK_KIT_DECISION_SECTION, _NOTION_SECTION, _G2B_SECTION]
 if _rfp_autonomous:
     _sections.append(_RFP_SECTION)
     if _RFP_METHODOLOGY:
