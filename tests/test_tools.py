@@ -20,7 +20,6 @@ _LEGACY_NAMES = {
     "notion_query_projects",
     "web_search",
     "web_fetch",
-    "delegate_to_manus",
     "ask_user_question",
 }
 
@@ -30,7 +29,6 @@ _RFP_NAMES = {
     "upload_hwpx_to_thread",
     "upload_docx_to_thread",
     "upload_pdf_to_thread",
-    "slack_search_history",
 }
 
 _ALL_NAMES = _LEGACY_NAMES | _RFP_NAMES
@@ -52,7 +50,7 @@ def test_expected_tools_declared_rfp_mode(monkeypatch):
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
     assert names == _ALL_NAMES
     assert len(names) == len(prompts.tools.NOTION_TOOLS)
-    assert len(prompts.tools.NOTION_TOOLS) == 19
+    assert len(prompts.tools.NOTION_TOOLS) == 17
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.tools)
@@ -107,42 +105,19 @@ def test_extract_rfp_schema_matches_function_signature(monkeypatch):
     importlib.reload(prompts.tools)
 
 
-def test_slack_search_history_schema_matches_function_signature(monkeypatch):
-    """Schema 'required' fields must be valid kwargs for search_thread_history."""
-    import inspect
-    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
-    importlib.reload(prompts.tools)
-    from services.slack_history import search_thread_history
-    sig = inspect.signature(search_thread_history)
-    for tool in prompts.tools.NOTION_TOOLS:
-        if tool["name"] == "slack_search_history":
-            for required in tool["input_schema"].get("required", []):
-                assert required in sig.parameters, (
-                    f"schema requires '{required}' but search_thread_history has {list(sig.parameters)}"
-                )
-            # Also verify old mismatched fields are gone
-            props = tool["input_schema"]["properties"]
-            assert "channel_ids" not in props, "channel_ids (array) must not appear in schema"
-            assert "max_per_channel" not in props, "max_per_channel must not appear in schema"
-            assert "channel_id" in props, "channel_id (single) must be in schema"
-    # Teardown
-    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
-    importlib.reload(prompts.tools)
-
-
 def test_writer_mode_registers_4_rfp_tools(monkeypatch):
-    """Writer mode registers 4 RFP-specific tools (web_search moved to legacy)."""
+    """Writer mode registers 5 RFP-specific tools (slack_search_history removed in Phase 1)."""
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
     importlib.reload(prompts.tools)
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
-    assert len(names) == 19
+    assert len(names) == 17
     assert "compose_hwpx_draft" in names
     assert "extract_rfp" in names
     assert "upload_hwpx_to_thread" in names
     assert "upload_pdf_to_thread" in names
     assert "web_search" in names
-    assert "slack_search_history" in names
+    assert "slack_search_history" not in names
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
     importlib.reload(prompts.tools)

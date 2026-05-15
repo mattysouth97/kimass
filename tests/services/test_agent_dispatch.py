@@ -288,27 +288,6 @@ def test_dispatch_web_fetch(mock_web_fetch):
     assert "Hello world" in result["content"]
 
 
-@patch("services.agent.manus")
-def test_dispatch_delegate_to_manus(mock_manus):
-    mock_manus.delegate_task.return_value = {
-        "manus_task_id": "t1",
-        "status_url": "https://manus.im/t1",
-        "estimated_completion": "2026-05-13T18:00",
-    }
-    dispatch = _make_dispatch()
-
-    result = _execute_tool(
-        _tool_use("delegate_to_manus", {"task_type": "competitor_research", "prompt": "EMS 경쟁사 5곳"}),
-        dispatch,
-    )
-
-    mock_manus.delegate_task.assert_called_once_with(
-        task_type="competitor_research", prompt="EMS 경쟁사 5곳"
-    )
-    assert result["type"] == "tool_result"
-    assert "t1" in result["content"]
-
-
 def test_figma_get_file_is_in_dispatch():
     """All 5 Figma tool keys must be present in the dispatch dict."""
     ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=RunBudget())

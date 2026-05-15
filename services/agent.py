@@ -17,7 +17,7 @@ from anthropic import Anthropic, BadRequestError
 
 from prompts.system_kr import SYSTEM_PROMPT_KR
 from prompts.tools import NOTION_TOOLS
-from services import notion, g2b, manus, web_search, web_fetch
+from services import notion, g2b, web_search, web_fetch
 from services import figma as _figma_mod
 from services import projects as _projects_mod
 from services import question_blocks as _qb_mod
@@ -525,7 +525,6 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
         "notion_query_projects":         lambda inp: _projects_mod.query_projects(**inp),
         "web_search":                    lambda inp: web_search.web_search(**inp),
         "web_fetch":                     lambda inp: web_fetch.fetch(**inp),
-        "delegate_to_manus":             lambda inp: manus.delegate_task(**inp),
         "figma_get_file":                lambda inp: _figma_mod.get_file(**inp),
         "figma_get_nodes":               lambda inp: _figma_mod.get_nodes(**inp),
         "figma_get_image_urls":          lambda inp: _figma_mod.get_image_urls(**inp),
@@ -533,80 +532,8 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
         "figma_post_comment":            lambda inp: _figma_mod.post_comment(**inp),
     }
 
-    # Figma create/edit delegation — gated by env var because spawning a
-    # Claude Code subprocess assumes the `claude` CLI is installed and the
-    # user's Claude Code MCP config (claude.ai Figma server) is authenticated.
-    # Default OFF so existing installs aren't surprised by a new dependency.
-    if os.environ.get("KIMBISEO_ENABLE_CC_DELEGATE") == "1":
-        from services import claude_code_delegate as _cc_delegate_mod
-
-        def _dispatch_cc_delegate(inp: dict):
-            # Pre-flight Slack message — the subprocess takes 1-3 min and the
-            # agent loop blocks the whole time. Without this, the user sees
-            # no acknowledgement and assumes the bot is dead. Best-effort:
-            # any Slack failure here is swallowed so the actual work proceeds.
-            if slack_client is not None and channel_id:
-                try:
-                    slack_client.chat_postMessage(
-                        channel=channel_id,
-                        thread_ts=thread_ts,
-                        text="🎨 Figma 생성 중… (보통 1-3분 소요됩니다)",
-                    )
-                except Exception as _post_exc:  # noqa: BLE001
-                    _log.warning("cc_delegate progress-message post failed: %s", _post_exc)
-
-            result = _cc_delegate_mod.delegate(
-                task=inp["task"],
-                timeout_seconds=inp.get("timeout_seconds", 600),
-            )
-
-            # Surface Figma URLs directly to Slack — bypassing Claude's
-            # summarization. Without this, Claude (the design agent) often
-            # writes an ASCII description of what was created and forgets
-            # to paste the URL. Posting from the dispatch wrapper guarantees
-            # the URL reaches Slack regardless of how Claude phrases its reply.
-            urls = result.get("figma_urls") or []
-            if urls and slack_client is not None and channel_id:
-                # Slack mrkdwn: bare URLs auto-unfurl, but explicit <url|label>
-                # gives a stable click target.
-                lines = [f"✅ Figma 파일 생성 완료:"]
-                for url in urls:
-                    lines.append(f"<{url}|{url}>")
-                try:
-                    slack_client.chat_postMessage(
-                        channel=channel_id,
-                        thread_ts=thread_ts,
-                        text="\n".join(lines),
-                        unfurl_links=True,
-                    )
-                    # Tell Claude the URL is already in the user's view so it
-                    # doesn't need to repeat it (avoids duplicate URL noise).
-                    result = dict(result)
-                    result["url_already_posted_to_slack"] = True
-                except Exception as _post_exc:  # noqa: BLE001
-                    _log.warning("cc_delegate URL post failed: %s", _post_exc)
-            elif result.get("success") and not urls:
-                _log.warning(
-                    "cc_delegate succeeded but returned no Figma URL — "
-                    "the subprocess may have described the design without "
-                    "actually creating a file (MCP unavailable in subprocess?)"
-                )
-
-            return result
-
-        dispatch["delegate_to_claude_code"] = _dispatch_cc_delegate
-    else:
-        def _delegate_disabled_stub(inp: dict):
-            raise RuntimeError(
-                "delegate_to_claude_code 도구는 비활성화 상태입니다. "
-                ".env에 KIMBISEO_ENABLE_CC_DELEGATE=1을 추가하고 봇을 "
-                "재시작하면 활성화됩니다."
-            )
-        dispatch["delegate_to_claude_code"] = _delegate_disabled_stub
-
     # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 4 RFP tools.
     if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1" or os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
-        from services import slack_history as _slack_history_mod
         from services import rfp_extract as _rfp_extract_mod
         from services import propose_pipeline as _propose_pipeline_mod
         from services import slack_upload as _slack_upload_mod
@@ -673,11 +600,6 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
             _ts = thread_ts
             _wc = slack_client
 
-            dispatch["slack_search_history"] = (
-                lambda inp: _slack_history_mod.search_thread_history(
-                    client=_wc, **inp
-                )
-            )
             dispatch["upload_hwpx_to_thread"] = (
                 lambda inp: _slack_upload_mod.upload_hwpx_to_thread(
                     channel=_ch,
@@ -706,7 +628,6 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
                 )
             )
         else:
-            dispatch["slack_search_history"] = _raising_stub("slack_search_history")
             dispatch["upload_hwpx_to_thread"] = _raising_stub("upload_hwpx_to_thread")
             dispatch["upload_docx_to_thread"] = _raising_stub("upload_docx_to_thread")
             dispatch["upload_pdf_to_thread"] = _raising_stub("upload_pdf_to_thread")
