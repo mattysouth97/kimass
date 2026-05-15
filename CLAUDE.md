@@ -100,7 +100,7 @@ Per-thread state (conversation history + cached file) lives in
 `ThreadStateStore` Protocol. Two adapters ship:
 
 - **`InMemoryThreadStateStore`** — default for local dev and tests; fast, volatile.
-- **`SqliteThreadStateStore`** ([services/sqlite_thread_state.py](services/sqlite_thread_state.py)) — durable; selected automatically when `KIMBISEO_THREAD_STATE_DB_PATH` env var is set (production / Fly.io). WAL mode for safe app.py + worker.py coexistence on the same DB.
+- **`SqliteThreadStateStore`** ([services/sqlite_thread_state.py](services/sqlite_thread_state.py)) — durable; selected automatically when `KIMBISEO_THREAD_STATE_DB_PATH` env var is set (production / Fly.io). WAL mode is enabled defensively in case a second process is ever attached to the same DB.
 
 `_make_store()` at [services/thread_state.py](services/thread_state.py) picks the adapter at module import. Tests construct their own stores explicitly; the singleton path is production-only.
 
@@ -118,7 +118,7 @@ them — go through the store.
 
 Production deploy targets Fly.io (Singapore region). All deploy artifacts at repo root:
 - [Dockerfile](Dockerfile) — `python:3.11-slim`, UTF-8 env, includes `pyhwp` for binary HWP intake
-- [fly.toml](fly.toml) — single VM, persistent volume at `/data`, `[env]` block sets `KIMBISEO_THREAD_STATE_DB_PATH` and `KIMBISEO_JOBS_DB_PATH` to point at `/data/*.db`
+- [fly.toml](fly.toml) — single VM, persistent volume at `/data`, `[env]` block sets `KIMBISEO_THREAD_STATE_DB_PATH` to point at `/data/kimbiseo_thread_state.db`
 - [.dockerignore](.dockerignore) — strips `.venv`, `.omc/`, `.env*`, `tests/`, `docs/`
 - [DEPLOY.md](DEPLOY.md) — 6-command bootstrap (fly launch + volume create + secrets + deploy)
 
@@ -135,7 +135,6 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 | `KIMBISEO_COMPANY_DECK_PATH` | required in RFP_MODE | Absolute path to TheKIE PPTX/PDF deck |
 | `KIMBISEO_OUTPUT_EXTENSION` | optional, default `.hwp` | Slack upload extension on the compose output |
 | `KIMBISEO_THREAD_STATE_DB_PATH` | optional | Set on Fly → durable SQLite STORE; unset → in-memory |
-| `KIMBISEO_JOBS_DB_PATH` | optional, default `.omc/state/kimbiseo_jobs.db` | SQLite JobQueue path |
 | `KIMBISEO_ENABLE_NOTION_KB_BACKUP=1` | optional, default off | After every draft, write a backup page to `KIMBISEO_DRAFTS_PARENT_PAGE_ID` |
 | `KIMBISEO_DRAFTS_PARENT_PAGE_ID` | needed when KB backup on | Notion page ID that receives draft backups |
 | `NOTION_PROJECTS_DB_ID` | optional | Database ID for the 프로젝트 KB; when set, every draft auto-creates a row |
@@ -152,4 +151,30 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 
 ## Bot restart matters (still mostly true)
 
-The default in-memory `STORE` is volatile across process restarts. When `KIMBISEO_THREAD_STATE_DB_PATH` is set, conversation history + cached files survive restarts. The SQLite JobQueue at `KIMBISEO_JOBS_DB_PATH` is always durable.
+The default in-memory `STORE` is volatile across process restarts. When `KIMBISEO_THREAD_STATE_DB_PATH` is set, conversation history + cached files survive restarts.
+
+
+<!-- nx configuration start-->
+<!-- Leave the start & end comments to automatically receive updates. -->
+
+## General Guidelines for working with Nx
+
+- For navigating/exploring the workspace, invoke the `nx-workspace` skill first - it has patterns for querying projects, targets, and dependencies
+- When running tasks (for example build, lint, test, e2e, etc.), always prefer running the task through `nx` (i.e. `nx run`, `nx run-many`, `nx affected`) instead of using the underlying tooling directly
+- Prefix nx commands with the workspace's package manager (e.g., `pnpm nx build`, `npm exec nx test`) - avoids using globally installed CLI
+- You have access to the Nx MCP server and its tools, use them to help the user
+- For Nx plugin best practices, check `node_modules/@nx/<plugin>/PLUGIN.md`. Not all plugins have this file - proceed without it if unavailable.
+- NEVER guess CLI flags - always check nx_docs or `--help` first when unsure
+
+## Scaffolding & Generators
+
+- For scaffolding tasks (creating apps, libs, project structure, setup), ALWAYS invoke the `nx-generate` skill FIRST before exploring or calling MCP tools
+
+## When to use nx_docs
+
+- USE for: advanced config options, unfamiliar flags, migration guides, plugin configuration, edge cases
+- DON'T USE for: basic generator syntax (`nx g @nx/react:app`), standard commands, things you already know
+- The `nx-generate` skill handles generator discovery internally - don't call nx_docs just to look up generator syntax
+
+
+<!-- nx configuration end-->

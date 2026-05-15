@@ -16,8 +16,9 @@ Schema is one row per thread::
     )
 
 Concurrency: WAL journal mode permits concurrent readers + serialized
-writers, so app.py (Slack bot) and worker.py (job queue worker) can
-attach to the same db_path safely.
+writers, so additional processes (e.g. an out-of-process maintenance
+script) can attach to the same db_path safely. The current production
+deploy is single-process (app.py only).
 
 Anthropic SDK serialization: assistant turns store Pydantic Block
 objects (TextBlock / ToolUseBlock / ...) inside ``content``. They aren't

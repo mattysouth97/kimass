@@ -39,11 +39,9 @@ os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
 
 import services.propose_pipeline as _mod
 from services.propose_pipeline import (
-    JobCancelled,
     ProposePipelineNeedsInputError,
     REFERENCES_DIR,
     compose_hwp_draft,
-    set_cancellation_hook,
     _get_client,
     _validate_env_or_raise,
     _parsers_parallel,
@@ -838,104 +836,6 @@ class TestProgressSignals:
         _post_progress(ctx, step=1, total=9, label="시작", eta_seconds=25 * 60)
         text = mock_client.chat_postMessage.call_args.kwargs["text"]
         assert "25분" in text
-
-
-# ---------------------------------------------------------------------------
-# Test: cancellation hook
-# ---------------------------------------------------------------------------
-
-
-class TestCancellationHook:
-    """Tests for the _CANCEL_HOOK side-channel and JobCancelled exception."""
-
-    def setup_method(self):
-        # Ensure hook is clean before each test
-        set_cancellation_hook(None)
-
-    def teardown_method(self):
-        # Always reset so other tests are not contaminated
-        set_cancellation_hook(None)
-
-    def _make_mocks(self, tmp_path):
-        """Return (mock_client, empty_proc, lint_proc, mock_runner) for a happy path."""
-        mock_client = _make_mock_client()
-        empty_proc = _ok_proc(stdout=json.dumps({"text": "parsed"}))
-        lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
-        mock_runner = MagicMock()
-        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
-        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
-        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
-        return mock_client, empty_proc, lint_proc, mock_runner
-
-    def test_compose_raises_job_cancelled_when_hook_returns_true_at_research_phase(
-        self, tmp_path
-    ):
-        """Hook returning True after the research phase causes JobCancelled."""
-        intake = _full_intake()
-        ctx = _make_ctx(tmp_path)
-
-        # Install hook that always returns True (fires at first _check_cancel())
-        set_cancellation_hook(lambda: True)
-
-        mock_client, empty_proc, lint_proc, mock_runner = self._make_mocks(tmp_path)
-
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
-            with patch("services.propose_pipeline._get_client", return_value=mock_client), \
-                 patch("subprocess.run", side_effect=[
-                     empty_proc,  # extract_hwp.py
-                     empty_proc,  # extract_pptx.py
-                     lint_proc,   # citation_lint.py (if reached)
-                 ]), \
-                 patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
-                 patch("services.propose_pipeline.hwpx_runner", mock_runner):
-                with pytest.raises(JobCancelled):
-                    compose_hwp_draft(intake, ctx=ctx)
-
-    def test_compose_does_not_raise_when_hook_is_none(self, tmp_path):
-        """Default behavior (no hook) — pipeline completes normally."""
-        intake = _full_intake()
-        ctx = _make_ctx(tmp_path)
-
-        # No hook installed (None is the default)
-        mock_client, empty_proc, lint_proc, mock_runner = self._make_mocks(tmp_path)
-
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
-            with patch("services.propose_pipeline._get_client", return_value=mock_client), \
-                 patch("subprocess.run", side_effect=[
-                     empty_proc,
-                     empty_proc,
-                     lint_proc,
-                 ]), \
-                 patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
-                 patch("services.propose_pipeline.hwpx_runner", mock_runner):
-                result = compose_hwp_draft(intake, ctx=ctx)
-
-        assert "hwpx_path" in result
-
-    def test_compose_does_not_raise_when_hook_returns_false(self, tmp_path):
-        """Hook that always returns False — pipeline completes normally."""
-        intake = _full_intake()
-        ctx = _make_ctx(tmp_path)
-
-        set_cancellation_hook(lambda: False)
-
-        mock_client, empty_proc, lint_proc, mock_runner = self._make_mocks(tmp_path)
-
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
-            with patch("services.propose_pipeline._get_client", return_value=mock_client), \
-                 patch("subprocess.run", side_effect=[
-                     empty_proc,
-                     empty_proc,
-                     lint_proc,
-                 ]), \
-                 patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
-                 patch("services.propose_pipeline.hwpx_runner", mock_runner):
-                result = compose_hwp_draft(intake, ctx=ctx)
-
-        assert "hwpx_path" in result
 
 
 # ---------------------------------------------------------------------------

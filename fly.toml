@@ -2,7 +2,7 @@
 #
 # Single-process, always-on. No inbound HTTP (Slack Socket Mode is outbound
 # WSS), so no [http_service] section. Singapore region for ~70 ms RTT
-# to Korea. Persistent volume at /data for the SQLite JobQueue.
+# to Korea. Persistent volume at /data for the SQLite thread-state DB.
 #
 # Deploy:  fly launch --no-deploy   (first time, scaffolds app + db row)
 #          fly volumes create kimbiseo_data --region sin --size 1
@@ -22,8 +22,8 @@ primary_region = "sin"
 [build]
   dockerfile = "Dockerfile"
 
-# Persistent state — SQLite JobQueue lives here, plus future KB state files
-# (Friday-cycle schedule cursor, etc.). Survives deploys and machine restarts.
+# Persistent state — SQLite thread-state DB lives here, plus future KB state
+# files (Friday-cycle schedule cursor, etc.). Survives deploys and restarts.
 [mounts]
   source = "kimbiseo_data"
   destination = "/data"
@@ -44,7 +44,6 @@ primary_region = "sin"
 # Env vars that are NOT secrets — safe to commit. Secrets (tokens, keys)
 # go through `fly secrets set` and never appear in this file.
 [env]
-  KIMBISEO_JOBS_DB_PATH = "/data/kimbiseo_jobs.db"
   # Durable ThreadStateStore — SQLite-backed, lives on /data volume.
   # Unset → falls back to InMemoryThreadStateStore (volatile across deploys).
   # Setting this is what makes conversation history survive `fly deploy`.

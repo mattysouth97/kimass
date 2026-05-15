@@ -134,49 +134,6 @@ class ProposePipelineNeedsInputError(RuntimeError):
         self.missing_fields = missing_fields
 
 
-class JobCancelled(RuntimeError):
-    """Raised by compose_hwp_draft when a cancellation request is detected.
-
-    The worker polls queue.is_cancelled() via the _CANCEL_HOOK side-channel
-    and raises this exception at the next phase boundary.
-    """
-
-
-# ---------------------------------------------------------------------------
-# Cancellation side-channel
-#
-# _CANCEL_HOOK is a module-global callable set by the worker before calling
-# the pipeline and reset (to None) in a finally block afterwards.
-#
-# This is an intentional side channel to avoid modifying RunContext or
-# agent.run() signatures. The trade-off is that it is NOT thread-safe for
-# concurrent pipeline invocations in the same process. The kimbiseo worker
-# is single-threaded (one job at a time), so this is safe in practice.
-# If the worker is ever made multi-threaded, replace this with a per-call
-# cancellation token passed through RunContext.
-# ---------------------------------------------------------------------------
-
-from typing import Callable  # noqa: E402  (placed here to keep stdlib imports together above)
-
-_CANCEL_HOOK: "Callable[[], bool] | None" = None
-
-
-def set_cancellation_hook(check: "Callable[[], bool] | None") -> None:
-    """Install (or clear) the module-level cancellation callback.
-
-    The worker MUST call set_cancellation_hook(None) in a finally block so
-    that a subsequent dry-run or test does not inherit a stale hook.
-    """
-    global _CANCEL_HOOK
-    _CANCEL_HOOK = check
-
-
-def _check_cancel() -> None:
-    """Raise JobCancelled if the installed cancellation hook returns True."""
-    if _CANCEL_HOOK is not None and _CANCEL_HOOK():
-        raise JobCancelled("worker observed cancellation request")
-
-
 # ---------------------------------------------------------------------------
 # Anthropic lazy singleton
 # ---------------------------------------------------------------------------
@@ -829,7 +786,6 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
 
     parsed = _parsers_parallel(intake)
     budget.check("research")
-    _check_cancel()  # phase boundary: after parsers
     phase_timings["parsers_ms"] = int((time.perf_counter() - t0) * 1000)
 
     # Progress 3/9 — 사업 구조 분석
@@ -859,7 +815,6 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
         rfp["required_sections"] = list(_CANONICAL_SECTIONS)
 
     phase_timings["rfp_extract_ms"] = int((time.perf_counter() - t1) * 1000)
-    _check_cancel()  # phase boundary: after RFP structure extraction
 
     # Step 4: gap-filling — inject [확인 필요] placeholders for soft fields
     missing = _check_gap_fields(intake)
@@ -885,7 +840,6 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     t3 = time.perf_counter()
     outline = _generate_outline(rfp, parsed)
     phase_timings["outline_ms"] = int((time.perf_counter() - t3) * 1000)
-    _check_cancel()  # phase boundary: after outline generation
 
     # Progress 6/9 — 본문 작성
     _post_progress(ctx, step=6, total=9, label="본문 작성 중 (섹션별 초안 생성)", eta_seconds=6 * 60)
@@ -893,10 +847,8 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     # Step 7: draft expansion
     t4 = time.perf_counter()
     budget.check("draft")
-    _check_cancel()  # phase boundary: before expensive draft expansion
     proposal_md = _expand_draft(outline, parsed)
     phase_timings["draft_ms"] = int((time.perf_counter() - t4) * 1000)
-    _check_cancel()  # phase boundary: after draft expansion
 
     # Progress 7/9 — 출처 검증
     _post_progress(ctx, step=7, total=9, label="출처 검증 (citation lint)")
@@ -905,7 +857,6 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     t5 = time.perf_counter()
     proposal_md, unsourced_ratio = _lint_and_retry(proposal_md)
     phase_timings["lint_ms"] = int((time.perf_counter() - t5) * 1000)
-    _check_cancel()  # phase boundary: after citation lint
 
     # Step 8.5: finalize for 발주처 delivery. proposal_md (with [src: ...]
     # tokens) was just consumed by the linter; the compose stage gets the
@@ -928,7 +879,6 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     output_file = _compose_via_document(proposal_final_md, intake, ctx, format)
 
     budget.check("compose")
-    _check_cancel()  # phase boundary: after document build
     phase_timings["compose_ms"] = int((time.perf_counter() - t6) * 1000)
 
     # Progress 9/9 — 업로드 준비 완료

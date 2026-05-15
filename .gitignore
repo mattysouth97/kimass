@@ -6,3 +6,28 @@ __pycache__/
 .pytest_cache/
 *.log
 docs/superpowers/specs/.review/
+
+# Runtime state — agent frameworks
+.omc/
+.swarm/
+.claude-flow/
+.claude/
+
+# SQLite runtime (jobs queue, thread state, ruvector)
+*.db
+*.db-shm
+*.db-wal
+
+# Customer deck baked into Fly image, never source-controlled
+refs/
+
+# Editor/scratch
+.notepad/
+tmp/
+temp/
+
+
+
+.nx/cache
+.nx/workspace-data
+.nx/polygraph

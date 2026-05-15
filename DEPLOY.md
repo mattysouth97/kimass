@@ -36,7 +36,7 @@ fly launch --no-deploy --copy-config --name kimbiseo --region sin
 fly volumes create kimbiseo_data --region sin --size 1
 ```
 
-- 1 GB is plenty for the SQLite JobQueue + a year of state. Resize later with `fly volumes extend`.
+- 1 GB is plenty for the SQLite thread-state DB + a year of state. Resize later with `fly volumes extend`.
 
 ### 3. Bake the company deck PPTX/PDF into the image
 
@@ -48,11 +48,19 @@ API key — baking is fine.**
 ```powershell
 mkdir refs
 copy "C:\Users\Nam\Downloads\PDFs\(주식회사 더키) 2025 회사소개서.pdf" refs/company_deck.pdf
-echo "refs/" >> .gitignore
 ```
 
-The `.gitignore` line keeps the deck out of source control. The
-`.dockerignore` already lets `refs/` ship to the image.
+`refs/` is already listed in `.gitignore` (keeps the deck out of source
+control) and the `.dockerignore` lets `refs/` ship to the image.
+
+**Precheck before every `fly deploy`:** confirm `refs/company_deck.pdf`
+exists at the repo root. `COPY . .` in the [Dockerfile](Dockerfile) silently
+no-ops when the directory is absent, so a missing deck does not fail the
+build — the bot crashes on the first RFP request at runtime instead.
+
+```powershell
+if (-not (Test-Path refs/company_deck.pdf)) { throw "missing refs/company_deck.pdf" }
+```
 
 ### 4. Set secrets
 
@@ -150,15 +158,3 @@ Scale up only when:
 | In-memory STORE is wiped on every deploy | Medium | Move `ThreadStateStore` to a SQLite adapter when the team starts losing thread context across deploys |
 | No durable per-user conversation history | Medium | Same — covered by the STORE migration |
 | Figma MCP write tools disabled | Low | Either get a valid Figma MCP OAuth token, OR build `KIMBISEO_ENABLE_CC_DELEGATE` path (next planned feature) |
-| HWP upload requires `pyhwp` (added in Dockerfile) — not in `requirements.txt` | None on Fly | Add `pyhwp` to `requirements.txt` for local-dev parity (see below) |
-
-## Recommended local-dev parity fix
-
-Append `pyhwp` to `requirements.txt` so local dev matches the deployed image:
-
-```powershell
-echo "pyhwp>=0.1.1  # binary .hwp intake (extract_hwp.py)" >> requirements.txt
-.venv\Scripts\python.exe -m pip install pyhwp
-```
-
-Otherwise local HWP uploads will fail with `ModuleNotFoundError: hwp5txt`.

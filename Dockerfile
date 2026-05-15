@@ -34,11 +34,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python deps before copying app code so layer caching survives
-# code changes. Includes pyhwp (missing from requirements.txt today -
-# needed by skills/propose/scripts/extract_hwp.py for binary HWP intake).
+# code changes. All runtime deps (including pyhwp for binary .hwp intake
+# via skills/propose/scripts/extract_hwp.py) are pinned in requirements.txt.
 COPY requirements.txt .
-RUN pip install -r requirements.txt \
-    && pip install "pyhwp>=0.1.1"
+RUN pip install -r requirements.txt
 
 # App code. .dockerignore strips: .venv, .git, .omc/state, .env, docs,
 # tests, *.pyc, __pycache__. The bundled skills/ directory IS shipped
@@ -47,7 +46,7 @@ COPY . .
 
 # Persistent state volume mount point. Empty at image-build time; populated
 # by fly volume on first boot. The fly.toml mounts a Fly volume here.
-# KIMBISEO_JOBS_DB_PATH=/data/kimbiseo_jobs.db is set via fly secrets.
+# KIMBISEO_THREAD_STATE_DB_PATH=/data/kimbiseo_thread_state.db lives here.
 RUN mkdir -p /data
 
 # Slack Socket Mode uses an outbound WSS connection - no inbound HTTP port.
