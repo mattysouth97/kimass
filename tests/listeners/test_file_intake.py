@@ -232,8 +232,14 @@ def test_multiple_files_valid_and_invalid(mock_dl, tmp_path):
     acks = [t for t in say_texts if "파일 수신" in t]
     rejects = [t for t in say_texts if "❌" in t]
 
-    assert len(acks) == 2       # hwp + pdf both acked
-    assert len(rejects) == 1    # docx rejected
+    # Multi-file uploads now collapse to ONE consolidated ack listing every
+    # accepted file (Block Kit when channel_id is present; this test has no
+    # channel_id so it falls back to plain say()). One message instead of N
+    # keeps the thread quieter and matches the "last cached file wins" reality.
+    assert len(acks) == 1                       # one consolidated ack
+    assert "a.hwp" in acks[0] and "b.pdf" in acks[0]  # both names mentioned
+    assert "2개 파일 수신" in acks[0]          # count surfaced
+    assert len(rejects) == 1                    # docx still rejected separately
 
 
 @patch("listeners.assistant._download_file")

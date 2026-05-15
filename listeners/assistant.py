@@ -44,13 +44,14 @@ _MAGIC_BYTES: dict[str, tuple[bytes, ...]] = {
     "hwp":  (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),  # OLE/CFB
 }
 
+# Slack assistant thread starter shows roughly four chips on initial render;
+# keep this list at four so all entries surface without horizontal overflow.
+# Ordered by frequency of use, not alphabetically.
 SUGGESTED_PROMPTS = [
-    {"title": "Notion 검색", "message": "Notion에서 ___ 관련 페이지를 찾아줘"},
-    {"title": "회의록 작성", "message": "방금 회의 내용을 ___ 페이지 아래에 회의록으로 저장해줘"},
-    {"title": "페이지 요약", "message": "이 페이지 URL의 내용을 요약해줘: "},
     {"title": "오늘의 입찰공고", "message": "오늘 등록된 EMS 관련 입찰공고를 알려줘"},
+    {"title": "Notion 검색", "message": "Notion에서 ___ 관련 페이지를 찾아줘"},
     {"title": "경쟁사 조사", "message": "___ 회사를 조사해줘"},
-    {"title": "회의록 검색", "message": "최근 회의록에서 ___ 관련 내용을 찾아줘"},
+    {"title": "회의록 작성", "message": "방금 회의 내용을 ___ 페이지 아래에 회의록으로 저장해줘"},
 ]
 
 
@@ -250,11 +251,29 @@ def register_assistant(app):
                 # user's text gets silently dropped (the bug that made
                 # "upload + 제안서 초안 작성" loop forever).
                 if not user_text.strip():
+                    # Multi-file uploads are rare but supported. Only the LAST
+                    # file actually survives in STORE.set_cached_file (single
+                    # slot per thread, overwrites on each call). So we post
+                    # ONE consolidated Block Kit message that lists every
+                    # received file, and the agent will operate on the most
+                    # recently cached one — matching the historical behavior
+                    # without spamming a separate button row per file.
                     channel_id = payload.get("channel") or context.get("channel_id")
-                    for file, size_kb in downloaded:
-                        question_text = (
-                            f"📎 파일 수신: {file['name']} ({size_kb}KB).\n어떻게 진행할까요?"
-                        )
+                    if downloaded:
+                        if len(downloaded) == 1:
+                            file, size_kb = downloaded[0]
+                            question_text = (
+                                f"📎 파일 수신: {file['name']} ({size_kb}KB).\n"
+                                "어떻게 진행할까요?"
+                            )
+                        else:
+                            file_lines = "\n".join(
+                                f"- {f['name']} ({sz}KB)" for f, sz in downloaded
+                            )
+                            question_text = (
+                                f"📎 {len(downloaded)}개 파일 수신:\n{file_lines}\n"
+                                "어떻게 진행할까요? (분석은 가장 최근 파일을 대상으로 합니다.)"
+                            )
                         options = ["📄 제안서 초안 작성", "📋 내용 요약"]
                         posted = False
                         if channel_id:
@@ -277,9 +296,8 @@ def register_assistant(app):
                                 logger.warning("file-ack Block Kit post failed: %s", exc)
                         if not posted:
                             say(
-                                f"📎 파일 수신: {file['name']} ({size_kb}KB). "
-                                "RFP 분석을 진행하려면 '제안서 초안 작성' 또는 "
-                                "'내용 확인' 등을 말씀해주세요."
+                                f"{question_text}\n"
+                                "'제안서 초안 작성' 또는 '내용 요약' 등을 말씀해주세요."
                             )
                     return
                 for file, size_kb in downloaded:

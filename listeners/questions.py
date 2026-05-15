@@ -161,7 +161,14 @@ def register_questions(app) -> None:
             thread_ts = entry["thread_ts"]
 
             view_payload = _qb_mod.build_other_modal(qid, entry["question"])
-            client.views_open(trigger_id=body["trigger_id"], view=view_payload)
+            try:
+                client.views_open(trigger_id=body["trigger_id"], view=view_payload)
+            except Exception:
+                # 모달 열기에 실패하면 사용자는 다시 시도할 방법이 없으므로
+                # 보류 중인 질문을 정리하여 등록부 누수를 방지합니다. 그리고
+                # 외부 try/except로 에러 메시지를 게시할 수 있도록 다시 raise.
+                _qb_mod.pop_pending_question(qid)
+                raise
 
         except Exception:
             logger.exception("akq_other 핸들러 오류 (qid=%s)", qid)
