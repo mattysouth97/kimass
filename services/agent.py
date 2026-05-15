@@ -21,6 +21,7 @@ from prompts.agents.competitor_agent import COMPETITOR_AGENT_PROFILE
 from services import notion, g2b, manus, web_search, web_fetch
 from services import figma as _figma_mod
 from services import projects as _projects_mod
+from services import question_blocks as _qb_mod
 from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
 from services.run_context import RunContext
@@ -84,6 +85,12 @@ def _select_model() -> str:
 # pause and ask the user a clarifying question. The loop returns the question
 # text to Slack and waits for the user's next message to resume.
 ASK_USER_TOOL = "ask_user_question"
+
+# Returned by run() when the short-circuit posted a Block Kit question (with
+# buttons) directly via slack_client — the listener must NOT also say() the
+# question text, otherwise the user sees the question twice. Identity-compared
+# at the listener boundary; do not move/reassign this string elsewhere.
+BLOCKS_POSTED_SENTINEL = "__kimbiseo_blocks_posted__"
 
 def _extract_text(content_blocks) -> str:
     """Pull the text out of an Anthropic message's content blocks."""
@@ -400,7 +407,39 @@ def run(
             ]
             messages.append({"role": "user", "content": placeholder_results})
             store.set_history(thread_ts, messages)
-            return ask_blocks[0].input["question"]
+
+            # Block Kit enhancement: if Claude provided an `options` array,
+            # post the question with predefined buttons + an "Other" button
+            # so the user can click instead of typing. Falls back to plain
+            # text if the Slack post fails or no slack_client/channel_id is
+            # available (e.g. unit tests). The plain-text path keeps the
+            # existing contract — string returned, listener `say()`s it.
+            question_text = ask_blocks[0].input["question"]
+            options = ask_blocks[0].input.get("options") or []
+            if options and ctx.slack_client is not None and ctx.channel_id:
+                qid = _qb_mod.register_pending_question(
+                    thread_ts=thread_ts,
+                    channel_id=ctx.channel_id,
+                    question=question_text,
+                    options=options,
+                )
+                blocks = _qb_mod.build_question_blocks(qid, question_text, options)
+                try:
+                    ctx.slack_client.chat_postMessage(
+                        channel=ctx.channel_id,
+                        thread_ts=thread_ts,
+                        text=question_text,
+                        blocks=blocks,
+                    )
+                    return BLOCKS_POSTED_SENTINEL
+                except Exception as post_exc:  # noqa: BLE001
+                    _log.warning(
+                        "ask_user_question Block Kit post failed (%s) — "
+                        "falling back to plain text",
+                        post_exc,
+                    )
+
+            return question_text
 
         tool_results = [_execute_tool(b, dispatch) for b in tool_blocks]
         messages.append({"role": "user", "content": tool_results})
