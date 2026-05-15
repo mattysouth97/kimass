@@ -5,6 +5,7 @@ call to services.agent.run() and writes the result back. All LLM and Notion
 logic lives in services/.
 """
 
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -13,9 +14,12 @@ from urllib.parse import urlparse
 import requests
 from slack_bolt import Assistant
 
-from services.agent import run as agent_run
+from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
+from services.question_blocks import register_pending_question, build_question_blocks
 from services.slack_feedback import run_with_heartbeat
 from services.thread_state import STORE
+
+logger = logging.getLogger(__name__)
 
 _MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 _ALLOWED_HOSTS = {"files.slack.com"}
@@ -44,6 +48,9 @@ SUGGESTED_PROMPTS = [
     {"title": "Notion 검색", "message": "Notion에서 ___ 관련 페이지를 찾아줘"},
     {"title": "회의록 작성", "message": "방금 회의 내용을 ___ 페이지 아래에 회의록으로 저장해줘"},
     {"title": "페이지 요약", "message": "이 페이지 URL의 내용을 요약해줘: "},
+    {"title": "오늘의 입찰공고", "message": "오늘 등록된 EMS 관련 입찰공고를 알려줘"},
+    {"title": "경쟁사 조사", "message": "___ 회사를 조사해줘"},
+    {"title": "회의록 검색", "message": "최근 회의록에서 ___ 관련 내용을 찾아줘"},
 ]
 
 
@@ -243,12 +250,37 @@ def register_assistant(app):
                 # user's text gets silently dropped (the bug that made
                 # "upload + 제안서 초안 작성" loop forever).
                 if not user_text.strip():
+                    channel_id = payload.get("channel") or context.get("channel_id")
                     for file, size_kb in downloaded:
-                        say(
-                            f"📎 파일 수신: {file['name']} ({size_kb}KB). "
-                            "RFP 분석을 진행하려면 '제안서 초안 작성' 또는 "
-                            "'내용 확인' 등을 말씀해주세요."
+                        question_text = (
+                            f"📎 파일 수신: {file['name']} ({size_kb}KB).\n어떻게 진행할까요?"
                         )
+                        options = ["📄 제안서 초안 작성", "📋 내용 요약"]
+                        posted = False
+                        if channel_id:
+                            qid = register_pending_question(
+                                thread_ts=thread_ts,
+                                channel_id=channel_id,
+                                question=question_text,
+                                options=options,
+                            )
+                            blocks = build_question_blocks(qid, question_text, options)
+                            try:
+                                client.chat_postMessage(
+                                    channel=channel_id,
+                                    thread_ts=thread_ts,
+                                    text=question_text,
+                                    blocks=blocks,
+                                )
+                                posted = True
+                            except Exception as exc:
+                                logger.warning("file-ack Block Kit post failed: %s", exc)
+                        if not posted:
+                            say(
+                                f"📎 파일 수신: {file['name']} ({size_kb}KB). "
+                                "RFP 분석을 진행하려면 '제안서 초안 작성' 또는 "
+                                "'내용 확인' 등을 말씀해주세요."
+                            )
                     return
                 for file, size_kb in downloaded:
                     say(f"📎 파일 수신: {file['name']} ({size_kb}KB). 분석을 시작합니다…")
@@ -279,6 +311,8 @@ def register_assistant(app):
                     slack_client=client,
                 ),
             )
+            if answer == BLOCKS_POSTED_SENTINEL:
+                return  # blocks already posted to the thread
             say(answer or "응답을 생성하지 못했습니다.")
         except Exception as e:
             logger.exception(f"user_message 핸들러 오류: {e}")

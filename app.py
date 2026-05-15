@@ -40,8 +40,8 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from listeners.assistant import register_assistant
 from listeners.approvals import register_approvals
-from services.agent import run as agent_run
-from services.job_queue import JobQueue
+from listeners.questions import register_questions
+from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
 from services.slack_feedback import run_with_heartbeat
 
 
@@ -54,6 +54,7 @@ logging.basicConfig(
 app = App(token=os.environ["SLACK_BOT_TOKEN"])
 register_assistant(app)
 register_approvals(app)
+register_questions(app)
 
 
 # Channel @mention handler — outside the Assistant view, e.g. `@김비서 안녕`
@@ -76,6 +77,8 @@ def handle_mention(event, say, logger):
                 slack_client=app.client,
             ),
         )
+        if answer == BLOCKS_POSTED_SENTINEL:
+            return
         say(answer)
     except Exception as e:
         logger.exception(f"app_mention 핸들러 오류: {e}")
@@ -94,107 +97,6 @@ def handle_message_file_share(event, logger):
     """Log message subtype=file_share events to avoid unhandled-event warnings."""
     if event.get("subtype") == "file_share":
         logger.info(f"message file_share event: channel={event.get('channel')} ts={event.get('ts')}")
-
-
-# ---------------------------------------------------------------------------
-# /김비서 slash command — queue status queries
-#
-# Required Slack OAuth scope: commands
-# Required Slack app manifest entry:
-#   slash_commands:
-#     - command: /김비서
-#       description: 작업 대기열 상태 조회
-#       usage_hint: "[status|recent|help]"
-#
-# Users must add the "commands" scope in the Slack app portal and register
-# /김비서 in the app manifest before this handler is reachable in production.
-# ---------------------------------------------------------------------------
-
-_JOBS_DB_PATH = os.environ.get("KIMBISEO_JOBS_DB_PATH", ".omc/state/kimbiseo_jobs.db")
-
-_HELP_TEXT = (
-    "*/김비서* 사용법:\n"
-    "• `/김비서 status` — 대기열 상태 요약 (pending/claimed/completed/failed/cancelled)\n"
-    "• `/김비서 recent` — 최근 5개 작업 목록\n"
-    "• `/김비서 help` — 이 도움말 표시"
-)
-
-
-def _build_status_blocks(counts: dict) -> list:
-    """Return Block Kit blocks for the status subcommand."""
-    fields = [
-        {"type": "mrkdwn", "text": f"*대기 중 (pending):*\n{counts.get('pending', 0)}"},
-        {"type": "mrkdwn", "text": f"*처리 중 (claimed):*\n{counts.get('claimed', 0)}"},
-        {"type": "mrkdwn", "text": f"*완료 (completed):*\n{counts.get('completed', 0)}"},
-        {"type": "mrkdwn", "text": f"*실패 (failed):*\n{counts.get('failed', 0)}"},
-        {"type": "mrkdwn", "text": f"*취소됨 (cancelled):*\n{counts.get('cancelled', 0)}"},
-    ]
-    return [
-        {"type": "section", "text": {"type": "mrkdwn", "text": "*작업 대기열 현황*"}},
-        {"type": "section", "fields": fields},
-    ]
-
-
-def _build_recent_blocks(jobs: list) -> list:
-    """Return Block Kit blocks for the recent subcommand."""
-    if not jobs:
-        return [{"type": "section", "text": {"type": "mrkdwn", "text": "최근 작업이 없습니다."}}]
-    lines = []
-    for job in jobs:
-        snippet = job.payload.get("user_text", "")[:30]
-        lines.append(f"• *#{job.id}* `{job.status}` {job.created_at}  _{snippet}_")
-    return [
-        {"type": "section", "text": {"type": "mrkdwn", "text": "*최근 작업 목록*"}},
-        {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}},
-    ]
-
-
-def handle_slash_command(command_payload: dict, queue: "JobQueue") -> dict:
-    """Pure handler logic — returns a respond-compatible dict.
-
-    Separated from the Bolt decorator so tests can call it directly
-    without standing up a full Bolt app.
-    """
-    subcommand = (command_payload.get("text") or "").strip().lower()
-
-    if subcommand in ("", "status"):
-        counts = queue.count_by_status()
-        return {
-            "response_type": "ephemeral",
-            "text": "대기열 상태",
-            "blocks": _build_status_blocks(counts),
-        }
-
-    if subcommand == "recent":
-        jobs = queue.recent(limit=5)
-        return {
-            "response_type": "ephemeral",
-            "text": "최근 작업 목록",
-            "blocks": _build_recent_blocks(jobs),
-        }
-
-    # help or unknown subcommand
-    return {"response_type": "ephemeral", "text": _HELP_TEXT}
-
-
-@app.command("/김비서")
-def slash_kimbiseo(ack, command, respond, logger):
-    """Handle /김비서 slash command for queue status queries."""
-    ack()
-    db_path = _JOBS_DB_PATH
-    if not os.path.exists(db_path):
-        respond(
-            response_type="ephemeral",
-            text="대기열이 아직 생성되지 않았습니다. 작업을 한 번 이상 실행한 후 다시 시도해 주세요.",
-        )
-        return
-    try:
-        with JobQueue(db_path=db_path) as queue:
-            response = handle_slash_command(command, queue)
-        respond(**response)
-    except Exception as e:
-        logger.exception(f"/김비서 핸들러 오류: {e}")
-        respond(response_type="ephemeral", text="오류가 발생했습니다. 잠시 후 다시 시도해 주세요.")
 
 
 if __name__ == "__main__":
