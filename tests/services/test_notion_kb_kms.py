@@ -53,7 +53,6 @@ def test_kms_record_slack_thread_writes_with_required_properties(monkeypatch):
     assert "Tags" not in props
 
 
-@pytest.mark.xfail(reason="depends on Task 7' payload_builder")
 def test_kms_record_research_session_uses_kimbiseo_in_participants(monkeypatch):
     from services import notion_kb
 
@@ -78,7 +77,6 @@ def test_kms_record_research_session_uses_kimbiseo_in_participants(monkeypatch):
     assert "김비서" in participants
 
 
-@pytest.mark.xfail(reason="depends on Task 7' payload_builder")
 def test_kms_record_research_session_deep_tier_includes_kms_in_inputs(monkeypatch):
     from services import notion_kb
 
