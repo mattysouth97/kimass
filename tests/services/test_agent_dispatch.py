@@ -229,16 +229,11 @@ def test_run_uses_planning_profile_for_planning_intent(monkeypatch):
     assert "g2b_search_bids" in tool_names
 
 
-def test_run_uses_design_profile_for_design_intent(monkeypatch):
-    """run() with a design-intent message should select the design profile."""
+def test_run_passes_tools_to_anthropic(monkeypatch):
+    """run() passes the single-profile tool list to messages.create."""
     from unittest.mock import MagicMock, patch
     from services import agent as agent_mod
 
-    # This test asserts the design profile's tool list reaches the standard
-    # messages.create call. When FIGMA_MCP_TOKEN is set in the dev .env,
-    # _call_anthropic routes design-profile calls to beta.messages.create
-    # instead, so the standard mock never sees the kwargs. Strip the token
-    # to keep this test focused on profile selection.
     monkeypatch.delenv("FIGMA_MCP_TOKEN", raising=False)
 
     captured = {}
@@ -256,9 +251,7 @@ def test_run_uses_design_profile_for_design_intent(monkeypatch):
 
     tool_names = {t["name"] for t in captured["tools"]}
     assert "ask_user_question" in tool_names
-    assert "figma_get_file" in tool_names
-    assert "figma_post_comment" in tool_names
-    assert "디자인" in captured["system"]
+    assert "notion_search" in tool_names
 
 
 @patch("services.agent.notion")

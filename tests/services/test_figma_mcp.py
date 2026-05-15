@@ -61,10 +61,10 @@ def test_mcp_disabled_when_token_unset(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Test 2 — MCP enabled for Design profile when token is set
+# Test 2 — MCP enabled when token is set
 # ---------------------------------------------------------------------------
 
-def test_mcp_enabled_when_design_profile_and_token_set(monkeypatch):
+def test_mcp_enabled_when_token_set(monkeypatch):
     monkeypatch.setenv("FIGMA_MCP_TOKEN", "test-figma-token")
     monkeypatch.delenv("FIGMA_MCP_URL", raising=False)
 
@@ -74,7 +74,6 @@ def test_mcp_enabled_when_design_profile_and_token_set(monkeypatch):
     monkeypatch.setattr(agent_mod._client.beta.messages, "create", fake_beta_create)
     monkeypatch.setattr(agent_mod._client.messages, "create", fake_create)
 
-    # "Figma 시안 검토" routes to the design profile via _classify_agent
     agent_mod.run(user_text="Figma 시안 검토해줘", thread_ts="T-mcp2")
 
     fake_beta_create.assert_called()
@@ -92,28 +91,6 @@ def test_mcp_enabled_when_design_profile_and_token_set(monkeypatch):
     # future Anthropic header bumps don't require a test edit.
     from services.agent import _FIGMA_MCP_BETA_HEADER
     assert kwargs["extra_headers"]["anthropic-beta"] == _FIGMA_MCP_BETA_HEADER
-
-
-# ---------------------------------------------------------------------------
-# Test 3 — MCP not enabled for Planning profile even with token set
-# ---------------------------------------------------------------------------
-
-def test_mcp_not_enabled_for_planning_profile_even_with_token(monkeypatch):
-    monkeypatch.setenv("FIGMA_MCP_TOKEN", "test-figma-token")
-
-    fake_create = MagicMock(return_value=_end_turn_response())
-    fake_beta_create = MagicMock()
-
-    monkeypatch.setattr(agent_mod._client.messages, "create", fake_create)
-    monkeypatch.setattr(agent_mod._client.beta.messages, "create", fake_beta_create)
-
-    # "EMS 제안서" routes to the planning profile
-    agent_mod.run(user_text="EMS 제안서 작성해줘", thread_ts="T-mcp3")
-
-    fake_create.assert_called()
-    fake_beta_create.assert_not_called()
-    kwargs = fake_create.call_args.kwargs
-    assert "mcp_servers" not in kwargs
 
 
 # ---------------------------------------------------------------------------
@@ -180,15 +157,3 @@ def test_mcp_tool_use_in_response_does_not_break_loop(monkeypatch):
     assert result == "MCP 작업이 완료되었습니다."
     fake_beta_create.assert_called_once()
 
-
-# ---------------------------------------------------------------------------
-# Test 7 — Design agent system prompt mentions Figma MCP
-# ---------------------------------------------------------------------------
-
-def test_design_agent_system_prompt_mentions_figma_mcp():
-    from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
-
-    system = DESIGN_AGENT_PROFILE["system_prompt"]
-    assert "MCP" in system or "MCP 도구" in system, (
-        "Design agent system prompt must mention Figma MCP capabilities"
-    )

@@ -15,14 +15,12 @@ from pathlib import Path
 from typing import Callable
 from anthropic import Anthropic, BadRequestError
 
-from prompts.agents.planning_agent import PLANNING_AGENT_PROFILE
-from prompts.agents.design_agent import DESIGN_AGENT_PROFILE
-from prompts.agents.competitor_agent import COMPETITOR_AGENT_PROFILE
+from prompts.system_kr import SYSTEM_PROMPT_KR
+from prompts.tools import NOTION_TOOLS
 from services import notion, g2b, manus, web_search, web_fetch
 from services import figma as _figma_mod
 from services import projects as _projects_mod
 from services import question_blocks as _qb_mod
-from services.agent_router import classify as _classify_agent
 from services.run_budget import RunBudget
 from services.run_context import RunContext
 from services.thread_state import STORE, ThreadStateStore
@@ -247,24 +245,24 @@ def _trim_to_token_budget(messages: list) -> list:
 _figma_mcp_disabled_until_restart = False
 
 
-def _call_anthropic(kwargs: dict, *, profile_name: str):
+def _call_anthropic(kwargs: dict):
     """Dispatch to the correct Anthropic API endpoint.
 
-    When the Design agent is active AND FIGMA_MCP_TOKEN is set AND the token
-    hasn't already failed in this process, route through the beta MCP
-    endpoint so Figma's MCP write tools (create_new_file, use_figma, ...)
-    are available. Tool list is discovered server-side at runtime — do NOT
-    hard-code names here. See https://www.figma.com/developers/mcp.
+    When FIGMA_MCP_TOKEN is set AND the token hasn't already failed in this
+    process, route through the beta MCP endpoint so Figma's MCP write tools
+    (create_new_file, use_figma, ...) are available. Tool list is discovered
+    server-side at runtime — do NOT hard-code names here.
+    See https://www.figma.com/developers/mcp.
 
     If the MCP server rejects the token (BadRequestError on auth), fall back
     to the standard endpoint and disable MCP for the rest of the process so
-    design requests still respond (with REST-only Figma tools) instead of
-    crashing the user-facing flow.
+    requests still respond (with REST-only Figma tools) instead of crashing
+    the user-facing flow.
     """
     global _figma_mcp_disabled_until_restart
 
     figma_token = os.environ.get("FIGMA_MCP_TOKEN", "")
-    if profile_name == "design" and figma_token and not _figma_mcp_disabled_until_restart:
+    if figma_token and not _figma_mcp_disabled_until_restart:
         figma_url = os.environ.get("FIGMA_MCP_URL", _FIGMA_MCP_URL_DEFAULT)
         mcp_kwargs = dict(kwargs)
         mcp_kwargs["mcp_servers"] = [
@@ -320,13 +318,7 @@ def run(
     if store is None:
         store = STORE
 
-    profile_name = _classify_agent(user_text)
-    profile = {
-        "planning": PLANNING_AGENT_PROFILE,
-        "design": DESIGN_AGENT_PROFILE,
-        "competitor": COMPETITOR_AGENT_PROFILE,
-    }.get(profile_name, PLANNING_AGENT_PROFILE)
-    _log.info(f"  agent profile selected: {profile_name}")
+    profile = {"system_prompt": SYSTEM_PROMPT_KR, "tools": NOTION_TOOLS}
 
     ctx = RunContext(
         thread_ts=thread_ts,
@@ -358,7 +350,7 @@ def run(
             kwargs["tools"] = profile["tools"]
 
         anthropic_started = time.perf_counter()
-        resp = _call_anthropic(kwargs, profile_name=profile_name)
+        resp = _call_anthropic(kwargs)
         anthropic_ms = (time.perf_counter() - anthropic_started) * 1000
         _log.info(f"  iter={iteration} anthropic={anthropic_ms:.0f}ms stop={resp.stop_reason}")
         messages.append({"role": "assistant", "content": resp.content})
