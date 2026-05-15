@@ -115,3 +115,155 @@ def record_draft(
         safe_msg = _sanitize_error(f"{type(e).__name__}: {e}")
         _log.warning("Notion KB 백업 실패: %s", safe_msg)
         return None
+
+
+# === KMS writer/reader (Phase 1 — slack_integration_guidelines.md compliant) ===
+
+import datetime as dt
+import os
+from dataclasses import dataclass
+from typing import Optional
+
+try:
+    from notion_client import Client as _NotionClient
+except ImportError:
+    _NotionClient = None  # type: ignore
+
+_KMS_CLIENT = None
+
+
+def _get_client():
+    """Lazy notion-client; tests monkeypatch this to a mock."""
+    global _KMS_CLIENT
+    if _KMS_CLIENT is None:
+        if _NotionClient is None:
+            raise RuntimeError("notion_client not installed")
+        _KMS_CLIENT = _NotionClient(auth=os.environ["NOTION_API_KEY"])
+    return _KMS_CLIENT
+
+
+def _kms_db_id() -> str:
+    val = os.environ.get("KIMBISEO_KMS_DB_ID")
+    if not val:
+        raise RuntimeError(
+            "KIMBISEO_KMS_DB_ID not set. Run scripts/verify_kms_access.py for setup help."
+        )
+    return val
+
+
+@dataclass
+class KmsPage:
+    id: str
+    url: str
+    name: str = ""
+
+
+def _slug_for_multiselect(handle) -> dict:
+    """Normalize a participant value into a Notion multi_select option dict."""
+    if isinstance(handle, dict):
+        return handle
+    s = str(handle).strip().lstrip("@")
+    return {"name": s[:100]}
+
+
+def kms_record_slack_thread(
+    *,
+    name: str,
+    original_link: str,
+    participants: list,
+    date,
+    body_blocks: list,
+    triggered_by: str,
+) -> KmsPage:
+    """Write a Slack-thread capture to KMS. AI Summary + Tags left blank for KMSLinter."""
+    client = _get_client()
+    db_id = _kms_db_id()
+
+    multi = [_slug_for_multiselect(p) for p in participants if p]
+    properties = {
+        "Name": {"title": [{"type": "text", "text": {"content": (name or "")[:200]}}]},
+        "Source": {"select": {"name": "Slack"}},
+        "Participants": {"multi_select": multi},
+        "Date": {"date": {"start": date.isoformat() if hasattr(date, "isoformat") else str(date)}},
+    }
+    if original_link:
+        properties["Original Link"] = {"url": original_link}
+
+    page = client.pages.create(
+        parent={"database_id": db_id},
+        properties=properties,
+        children=body_blocks or [],
+    )
+    return KmsPage(id=page["id"], url=page.get("url", ""), name=name)
+
+
+def kms_record_research_session(
+    *,
+    name: str,
+    query: str,
+    tier: str,              # "normal" | "deep"
+    inputs: list,           # e.g. ["Slack thread", "Web"] or ["Web", "Notion KMS"]
+    triggered_by: str,      # Slack username/handle
+    sources: list,          # list of {"title": str, "url": str, "snippet": str}
+    raw_notes_md: str,
+    original_link: str = "",
+) -> KmsPage:
+    """Write a research-session page to KMS via the deterministic payload builder.
+
+    Depends on services/payload_builder.py (Task 7'). Until that ships, this function
+    raises ImportError when called, which is intentional — the two callsite tests are
+    marked xfail until Task 7' lands.
+    """
+    from services.payload_builder import build_research_session_blocks  # may not exist yet (Task 7')
+
+    client = _get_client()
+    db_id = _kms_db_id()
+
+    body_blocks = build_research_session_blocks(
+        query=query, tier=tier, inputs=inputs, triggered_by=triggered_by,
+        sources=sources, raw_notes_md=raw_notes_md,
+    )
+
+    participants = [
+        _slug_for_multiselect(triggered_by),
+        {"name": "김비서"},
+    ]
+
+    properties = {
+        "Name": {"title": [{"type": "text", "text": {"content": (name or "")[:200]}}]},
+        "Source": {"select": {"name": "Slack"}},
+        "Participants": {"multi_select": participants},
+        "Date": {"date": {"start": dt.datetime.now().isoformat()}},
+    }
+    if original_link:
+        properties["Original Link"] = {"url": original_link}
+
+    page = client.pages.create(
+        parent={"database_id": db_id},
+        properties=properties,
+        children=body_blocks,
+    )
+    return KmsPage(id=page["id"], url=page.get("url", ""), name=name)
+
+
+def kms_query(filter_text: str, limit: int = 5) -> list:
+    """Query KMS for pages matching a Name substring."""
+    client = _get_client()
+    db_id = _kms_db_id()
+    resp = client.databases.query(
+        database_id=db_id,
+        filter={"property": "Name", "title": {"contains": filter_text}},
+        page_size=limit,
+    )
+    out = []
+    for r in resp.get("results", []):
+        title_arr = r.get("properties", {}).get("Name", {}).get("title", [])
+        title = title_arr[0].get("text", {}).get("content", "") if title_arr else ""
+        out.append(KmsPage(id=r["id"], url=r.get("url", ""), name=title))
+    return out
+
+
+def kms_find_page(name_query: str) -> Optional[KmsPage]:
+    """Best-match single-page lookup. Returns KmsPage or None."""
+    results = kms_query(name_query, limit=1)
+    return results[0] if results else None
