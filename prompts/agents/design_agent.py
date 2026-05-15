@@ -42,6 +42,9 @@ _DESIGN_BODY = """당신은 TheKIE 디지털플랫폼센터의 디자인 보조 
 - 팀 컴포넌트 라이브러리 조회는 figma_get_team_components를 사용하십시오.
 - 검토 코멘트를 Figma 파일에 남길 때는 figma_post_comment를 사용하십시오.
 - 불명확한 요청은 ask_user_question으로 1~2개 질문을 하십시오.
+- 선택지가 2~5개로 명확할 때는 `options` 배열을 함께 전달해 Slack 버튼으로 답변받으십시오
+  (예: 출력 형식 ["PNG", "SVG", "Figma 파일"], 진행 확인 ["진행할게요", "수정해주세요", "취소"]).
+  파일명·URL 등 자유 형식 답변은 `options`를 생략하십시오. "기타"는 자동 추가됩니다.
 
 ## 위임 도구 미활성화 시 (KIMBISEO_ENABLE_CC_DELEGATE 미설정)
 - 생성·편집 요청을 받으면 사용자에게 "현재 봇은 Figma 읽기 도구만 사용할 수 있습니다"라고
@@ -155,14 +158,24 @@ _FIGMA_TOOLS = [
 
 _ASK_USER_TOOL = {
     "name": "ask_user_question",
-    "description": "사용자에게 명확화 질문을 합니다. 응답은 다음 메시지로 도착합니다.",
+    "description": "사용자에게 명확화 질문을 합니다. 응답은 다음 메시지로 도착합니다. "
+                   "선택지가 2~5개로 명확하면 `options` 배열을 함께 제공하세요 — "
+                   "Slack 버튼으로 표시되며 '기타(직접 입력)' 버튼이 자동 추가됩니다. "
+                   "자유 형식 답변이 필요한 질문에는 options를 생략하세요.",
     "input_schema": {
         "type": "object",
         "properties": {
             "question": {
                 "type": "string",
                 "description": "사용자에게 전달할 질문",
-            }
+            },
+            "options": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "버튼으로 표시할 한국어 선택지. 2~5개 권장 (최대 8개). "
+                               "'기타'/'직접 입력' 항목은 자동 추가되므로 포함하지 마세요. "
+                               "자유 형식 답변이 필요하면 이 필드를 생략하세요.",
+            },
         },
         "required": ["question"],
     },
