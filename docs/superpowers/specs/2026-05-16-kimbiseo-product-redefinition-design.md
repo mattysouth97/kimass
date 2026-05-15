@@ -1,7 +1,9 @@
 # 김비서 (Kimbiseo) — Product Redefinition: Research Flywheel
 
+> ⚠ **Partially superseded.** A KMS-integration revision dated 2026-05-16 (same day, later) overrides sections of this spec — see [2026-05-16b-kimbiseo-kms-integration-revision.md](2026-05-16b-kimbiseo-kms-integration-revision.md). Specifically: Q2 (Notion shape), Q3 (curation), Q5 (answer behavior), §3.4 (Notion KB shape), §4.1-§4.3 (modules), §5 (data flows). Tasks 1-4 of the implementation plan remain valid; Tasks 5-8 are rewritten in the revision and in the plan doc.
+
 **Spec date:** 2026-05-16
-**Status:** Approved (auto-approved via session-level authorization 2026-05-16)
+**Status:** Approved (auto-approved via session-level authorization 2026-05-16); partially revised — see banner above
 **Project root:** `c:\Users\Nam\Slack-App_v2\`
 **Predecessor specs:**
 - [2026-05-11-kimbiseo-notion-design.md](2026-05-11-kimbiseo-notion-design.md) — Notion CRUD foundation (still authoritative for layer boundaries, env-var hygiene, deployment migration path)

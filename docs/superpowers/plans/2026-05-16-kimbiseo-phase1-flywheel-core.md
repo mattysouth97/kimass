@@ -1,5 +1,7 @@
 # Kimbiseo Phase 1 — Flywheel Core Implementation Plan
 
+> ⚠ **Partially superseded by KMS revision.** Tasks 1-4 in this plan are **executed and valid** (commits c860cc8, 0bd02e8, 1e16b4c, cdb5926). Tasks 5/6/7 have been **rewritten** in [2026-05-16b-kimbiseo-phase1-revised-tasks-5-7.md](2026-05-16b-kimbiseo-phase1-revised-tasks-5-7.md) — execute those instead. Tasks 8/10/11 get minor content updates described in §4 of the revision doc; execute them with those updates folded in. Original Task 5 commit (8ee79da) was reverted in 3e68e3c.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship the Phase 1 research-flywheel core — autonomous Notion KB curation (Capture Log + Topic Dossiers), KB-first answering with citations, multi-step deep research with progress updates, and hybrid Block Kit + mrkdwn output — on the existing DM (S1) and channel-@mention (S2) surfaces. Phases 2 (slash commands) and Phase 3 (shortcuts + workflow builder) are out of scope for this plan and each gets its own plan after the mandatory 3-5 day usage pause specified in spec §8.2.
