@@ -43,7 +43,10 @@ def test_run_calls_anthropic_with_system_prompt_and_tools(mock_client):
 
     kwargs = mock_client.messages.create.call_args.kwargs
     assert kwargs["model"] == "claude-sonnet-4-5"
-    assert kwargs["max_tokens"] == 2048
+    # Assert against the module constant rather than a hard-coded number so a
+    # future MAX_TOKENS change doesn't require a test edit.
+    from services.agent import MAX_TOKENS
+    assert kwargs["max_tokens"] == MAX_TOKENS
     assert "TheKIE" in kwargs["system"]
     assert isinstance(kwargs["tools"], list)
     assert kwargs["tools"] == NOTION_TOOLS    # exact reference, not count

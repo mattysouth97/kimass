@@ -1,0 +1,13 @@
+{
+  "session_id": "1c0fabd2-a5c8-4b20-ba3e-f5dfe4c71b60",
+  "started_at": "2026-05-13T05:00:00Z",
+  "ended_at": "2026-05-13T09:56:17.061Z",
+  "reason": "other",
+  "agents_spawned": 31,
+  "agents_completed": 31,
+  "modes_used": [
+    "autopilot",
+    "deep-interview"
+  ],
+  "duration_ms": 17777061
+}

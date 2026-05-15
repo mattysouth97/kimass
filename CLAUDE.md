@@ -27,10 +27,16 @@ Always use `.venv/Scripts/python.exe` (Windows). The project ships `requirements
 
 ## Architecture
 
-- **Router**: [services/agent_router.py](services/agent_router.py) — keyword classifier picks Planning vs Design profile per turn
-- **Profiles**: [prompts/agents/planning_agent.py](prompts/agents/planning_agent.py), [prompts/agents/design_agent.py](prompts/agents/design_agent.py) — each carries `{name, system_prompt, tools}`
-- **Agent loop**: [services/agent.py::run](services/agent.py) — `_build_dispatch(ctx)` closure builder; `ask_user_question` short-circuits at line ~86-102
+- **Router**: [services/agent_router.py](services/agent_router.py) — keyword classifier picks Planning / Design / Competitor profile per turn (priority: design → competitor → planning; Korean+English keywords)
+- **Profiles**: [prompts/agents/planning_agent.py](prompts/agents/planning_agent.py), [prompts/agents/design_agent.py](prompts/agents/design_agent.py), [prompts/agents/competitor_agent.py](prompts/agents/competitor_agent.py) — each carries `{name, system_prompt, tools}`
+- **Agent loop**: [services/agent.py::run](services/agent.py) — `_build_dispatch(ctx)` closure builder; `ask_user_question` short-circuits; `_call_anthropic` upgrades to `client.beta.messages.create` (header `anthropic-beta: mcp-client-2025-04-04`) when design profile + `FIGMA_MCP_TOKEN` set, then graceful-falls-back to standard endpoint on MCP auth failure (one-time per process)
 - **System prompt**: [prompts/system_kr.py](prompts/system_kr.py) — `_HEADER + _SLACK_FORMATTING_SECTION + _NOTION_SECTION + _G2B_SECTION + (RFP|WRITER section) + _FOOTER`
+- **Project KB**: [services/projects.py](services/projects.py) — `create_project_page` auto-runs after every successful `compose_hwp_draft`; `query_projects` exposed as `notion_query_projects` tool for retrieving past project context. Gated on `NOTION_PROJECTS_DB_ID` env var (no-op when unset).
+- **Figma write delegation**: [services/claude_code_delegate.py](services/claude_code_delegate.py) — spawns `claude --print --output-format json` subprocess to perform Figma writes via the user's Claude Code MCP auth (avoids needing a separate Figma MCP OAuth token). Gated on `KIMBISEO_ENABLE_CC_DELEGATE=1`.
+
+## Proposal output quality — target spec (planned, not yet built)
+
+[docs/proposal_quality_upgrade.md](docs/proposal_quality_upgrade.md) — Gold-Standard upgrade spec for RFP→proposal output: strip `[src: ...]` citation tokens from the client copy, formal Korean public-RFP structure (표지/제출문/목차/Chapter 01–03 dividers), 정형 표·조직도·간트차트 blocks, `n → Ÿ → -` bullet hierarchy, `- N -` page numbers. **Consult before changing proposal composition/formatting** — `compose_hwpx_draft`, [services/propose_pipeline.py](services/propose_pipeline.py), [services/pdf_writer.py](services/pdf_writer.py), [services/hwpx_runner.py](services/hwpx_runner.py), bundled [skills/propose/](skills/propose/). Status: roadmap — current pipeline still emits `[src: ...]` tokens and lacks the formal structure.
 
 ## Conventions
 
@@ -80,18 +86,58 @@ Without these branches, file+text in one message would silently drop the text (s
 
 Per-thread state (conversation history + cached file) lives in
 [services/thread_state.py](services/thread_state.py) behind the
-`ThreadStateStore` Protocol. Production code uses the module-level
-`STORE` singleton (`InMemoryThreadStateStore`). Tests can construct
-their own store for isolation; reset via `store.clear_thread(thread_ts)`.
+`ThreadStateStore` Protocol. Two adapters ship:
+
+- **`InMemoryThreadStateStore`** — default for local dev and tests; fast, volatile.
+- **`SqliteThreadStateStore`** ([services/sqlite_thread_state.py](services/sqlite_thread_state.py)) — durable; selected automatically when `KIMBISEO_THREAD_STATE_DB_PATH` env var is set (production / Fly.io). WAL mode for safe app.py + worker.py coexistence on the same DB.
+
+`_make_store()` at [services/thread_state.py](services/thread_state.py) picks the adapter at module import. Tests construct their own stores explicitly; the singleton path is production-only.
 
 `MAX_HISTORY` (currently 100) is enforced inside `set_history` —
 callers do NOT slice. The file cache has no eviction; it overwrites
 on each upload.
 
+Anthropic SDK Block objects (`TextBlock`, `ToolUseBlock` etc.) inside `content` are converted to dicts via `.model_dump()` before JSON-encoding. Deserialized dicts feed back into Anthropic API calls without further conversion.
+
 `THREAD_HISTORY` and `THREAD_FILE_CACHE` (the previous module-level
 dicts) were removed in the ThreadStateStore migration. Don't reintroduce
 them — go through the store.
 
-## Bot restart matters
+## Deployment
 
-The in-memory `STORE` is volatile across process restarts. Killing the bot wipes all cached Slack-thread state. Persistence (SQLite/Redis) is a deferred follow-up.
+Production deploy targets Fly.io (Singapore region). All deploy artifacts at repo root:
+- [Dockerfile](Dockerfile) — `python:3.11-slim`, UTF-8 env, includes `pyhwp` for binary HWP intake
+- [fly.toml](fly.toml) — single VM, persistent volume at `/data`, `[env]` block sets `KIMBISEO_THREAD_STATE_DB_PATH` and `KIMBISEO_JOBS_DB_PATH` to point at `/data/*.db`
+- [.dockerignore](.dockerignore) — strips `.venv`, `.omc/`, `.env*`, `tests/`, `docs/`
+- [DEPLOY.md](DEPLOY.md) — 6-command bootstrap (fly launch + volume create + secrets + deploy)
+
+`refs/company_deck.pdf` is baked into the image (RFP pipeline needs it). The file lives at `/app/refs/` inside the container; gitignore excludes `refs/`.
+
+`fly secrets set` for all sensitive env vars. Skip `FIGMA_MCP_TOKEN` on Fly (currently invalid token; graceful-fallback engages anyway). Skip `KIMBISEO_ENABLE_CC_DELEGATE` on Fly (the `claude` CLI isn't in the container — set to `0` via `fly.toml` `[env]`).
+
+## Env vars (full reference)
+
+| Var | Required? | Effect |
+|---|---|---|
+| `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` / `ANTHROPIC_API_KEY` / `NOTION_API_KEY` | always | App.py fail-fasts at startup if any is missing |
+| `KIMBISEO_ENABLE_RFP_MODE=1` / `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` | mutex, one or neither | Activates 4 RFP tools + relevant system-prompt section |
+| `KIMBISEO_COMPANY_DECK_PATH` | required in RFP_MODE | Absolute path to TheKIE PPTX/PDF deck |
+| `KIMBISEO_OUTPUT_EXTENSION` | optional, default `.hwp` | Slack upload extension on the compose output |
+| `KIMBISEO_THREAD_STATE_DB_PATH` | optional | Set on Fly → durable SQLite STORE; unset → in-memory |
+| `KIMBISEO_JOBS_DB_PATH` | optional, default `.omc/state/kimbiseo_jobs.db` | SQLite JobQueue path |
+| `KIMBISEO_ENABLE_NOTION_KB_BACKUP=1` | optional, default off | After every draft, write a backup page to `KIMBISEO_DRAFTS_PARENT_PAGE_ID` |
+| `KIMBISEO_DRAFTS_PARENT_PAGE_ID` | needed when KB backup on | Notion page ID that receives draft backups |
+| `NOTION_PROJECTS_DB_ID` | optional | Database ID for the 프로젝트 KB; when set, every draft auto-creates a row |
+| `NOTION_PROJECTS_PARENT_PAGE_ID` | used by `scripts/setup_projects_db.py` | Parent page under which the bootstrap script creates the 프로젝트 DB |
+| `FIGMA_ACCESS_TOKEN` | optional | Enables `figma_get_*` REST read tools |
+| `FIGMA_MCP_TOKEN` | optional | Enables beta MCP write path; currently broken (token rejected) → graceful fallback to REST |
+| `FIGMA_MCP_URL` | optional, default `https://mcp.figma.com/mcp` | Override for self-hosted / beta MCP |
+| `KIMBISEO_ENABLE_CC_DELEGATE=1` | optional, default off | Exposes `delegate_to_claude_code` tool to design agent |
+| `KIMBISEO_CLAUDE_BINARY` | optional | Absolute path to `claude` CLI; falls back to PATH lookup |
+| `DATA_GO_KR_API_KEY` | optional | 조달청 g2b API |
+| `EXA_API_KEY` | optional | `web_search` fallback when Anthropic native search fails |
+| `MANUS_API_URL` / `MANUS_API_KEY` | optional | `delegate_to_manus` tool (external research) |
+
+## Bot restart matters (still mostly true)
+
+The default in-memory `STORE` is volatile across process restarts. When `KIMBISEO_THREAD_STATE_DB_PATH` is set, conversation history + cached files survive restarts. The SQLite JobQueue at `KIMBISEO_JOBS_DB_PATH` is always durable.

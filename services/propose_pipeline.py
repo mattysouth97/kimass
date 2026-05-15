@@ -26,6 +26,9 @@ from anthropic import Anthropic
 
 from services import hwpx_runner
 from services import notion_kb
+from services import docx_writer
+from services import pdf_writer
+from services import proposal_finalize
 from services.run_context import RunContext
 
 _log = logging.getLogger("kimbiseo.propose_pipeline")
@@ -126,6 +129,49 @@ class ProposePipelineNeedsInputError(RuntimeError):
     def __init__(self, missing_fields: list):
         super().__init__(f"propose pipeline needs: {missing_fields}")
         self.missing_fields = missing_fields
+
+
+class JobCancelled(RuntimeError):
+    """Raised by compose_hwp_draft when a cancellation request is detected.
+
+    The worker polls queue.is_cancelled() via the _CANCEL_HOOK side-channel
+    and raises this exception at the next phase boundary.
+    """
+
+
+# ---------------------------------------------------------------------------
+# Cancellation side-channel
+#
+# _CANCEL_HOOK is a module-global callable set by the worker before calling
+# the pipeline and reset (to None) in a finally block afterwards.
+#
+# This is an intentional side channel to avoid modifying RunContext or
+# agent.run() signatures. The trade-off is that it is NOT thread-safe for
+# concurrent pipeline invocations in the same process. The kimbiseo worker
+# is single-threaded (one job at a time), so this is safe in practice.
+# If the worker is ever made multi-threaded, replace this with a per-call
+# cancellation token passed through RunContext.
+# ---------------------------------------------------------------------------
+
+from typing import Callable  # noqa: E402  (placed here to keep stdlib imports together above)
+
+_CANCEL_HOOK: "Callable[[], bool] | None" = None
+
+
+def set_cancellation_hook(check: "Callable[[], bool] | None") -> None:
+    """Install (or clear) the module-level cancellation callback.
+
+    The worker MUST call set_cancellation_hook(None) in a finally block so
+    that a subsequent dry-run or test does not inherit a stale hook.
+    """
+    global _CANCEL_HOOK
+    _CANCEL_HOOK = check
+
+
+def _check_cancel() -> None:
+    """Raise JobCancelled if the installed cancellation hook returns True."""
+    if _CANCEL_HOOK is not None and _CANCEL_HOOK():
+        raise JobCancelled("worker observed cancellation request")
 
 
 # ---------------------------------------------------------------------------
@@ -507,14 +553,31 @@ def _lint_and_retry(proposal_md: str) -> tuple[str, float]:
 
     if returncode == 1 and ratio >= 0.10:
         _log.info("인용 검증 실패 (ratio=%.2f) — 재시도 중", ratio)
-        # Extract flagged paragraphs from lint output for targeted retry
+        # Extract flagged paragraphs from lint output for targeted retry.
+        # citation_lint.py emits the excerpt list under "flagged_excerpts" as
+        # {"line_no", "excerpt", "reason"} dicts — NOT under
+        # "flagged_paragraphs", which is an integer COUNT (len(flagged)).
+        # Reading the wrong key fed an int into "\n\n".join(...), crashing the
+        # whole compose pipeline with `TypeError: can only join an iterable`.
         try:
             lint_data = json.loads(stdout)
-            flagged = lint_data.get("flagged_paragraphs", [])
+            flagged_excerpts = lint_data.get("flagged_excerpts", [])
         except (json.JSONDecodeError, ValueError):
-            flagged = []
+            flagged_excerpts = []
 
-        flagged_text = "\n\n".join(flagged) if flagged else "(플래그된 단락 없음)"
+        # Coerce defensively: each item should be a dict carrying an "excerpt"
+        # string, but a future shape change must never crash the pipeline.
+        flagged_lines: list[str] = []
+        if isinstance(flagged_excerpts, list):
+            for item in flagged_excerpts:
+                if isinstance(item, dict):
+                    excerpt = str(item.get("excerpt") or "").strip()
+                else:
+                    excerpt = str(item).strip()
+                if excerpt:
+                    flagged_lines.append(excerpt)
+
+        flagged_text = "\n\n".join(flagged_lines) if flagged_lines else "(플래그된 단락 없음)"
         retry_prompt = (
             f"다음 제안서 단락들의 출처 인용이 부족합니다. "
             f"각 단락에 적절한 근거나 출처를 추가해 보완하세요.\n\n"
@@ -556,7 +619,19 @@ def _lint_and_retry(proposal_md: str) -> tuple[str, float]:
 
 
 def _compose_hwpx(proposal_md: str, ctx) -> Path:
-    """Write proposal.md to temp, run md_parser → xml_writer → build("proposal")."""
+    """Write proposal.md to temp, then run the verified hwpx-core chain.
+
+    Chain (each step empirically verified end-to-end):
+      1. build()            — produce a bare base-template .hwpx
+      2. analyze_template() — extract its style map (xml_writer requires one)
+      3. md_parser()        — markdown → parsed JSON blocks
+      4. xml_writer()       — parsed JSON + styles → wrapped <hs:sec> XML
+      5. build()            — base template + generated section → final .hwpx
+
+    The base template is used directly: build_hwpx.py's --template only accepts
+    gonmun|report|minutes (argparse choices), and the base template alone
+    produces a valid, well-styled .hwpx.
+    """
     # Support both RunContext (attribute access) and plain dict (legacy tests for internal helper)
     if isinstance(ctx, dict):
         _out = ctx.get("output_dir")
@@ -568,18 +643,70 @@ def _compose_hwpx(proposal_md: str, ctx) -> Path:
     md_path = output_dir / "proposal.md"
     md_path.write_text(proposal_md, encoding="utf-8")
 
+    base_hwpx_path = output_dir / "_base_template.hwpx"
+    styles_json_path = output_dir / "_styles.json"
     parsed_json_path = output_dir / "proposal_parsed.json"
     section_xml_path = output_dir / "proposal_section.xml"
     hwpx_path = output_dir / "proposal.hwpx"
 
+    # 1-2. Build a base-template .hwpx and extract its style map. xml_writer.py
+    #      requires a --style-config and analyze_template is its only producer.
+    hwpx_runner.build(output_path=base_hwpx_path)
+    hwpx_runner.analyze_template(base_hwpx_path, styles_json_path)
+
+    # 3-4. Markdown → parsed JSON → wrapped section XML.
     hwpx_runner.md_parser(md_path, parsed_json_path)
-    hwpx_runner.xml_writer(parsed_json_path, section_xml_path)
+    hwpx_runner.xml_writer(
+        parsed_json_path,
+        section_xml_path,
+        style_config_path=styles_json_path,
+        wrap_section=True,
+    )
+
+    # 5. Assemble the final .hwpx (base template + generated section body).
     hwpx_runner.build(
-        template="proposal",
         section_xml_path=section_xml_path,
         output_path=hwpx_path,
     )
     return hwpx_path
+
+
+# ---------------------------------------------------------------------------
+# Step 9b: DOCX compose via docx_writer
+# ---------------------------------------------------------------------------
+
+
+def _compose_docx(proposal_md: str, ctx) -> Path:
+    """Write proposal markdown to a .docx file using docx_writer."""
+    if isinstance(ctx, dict):
+        _out = ctx.get("output_dir")
+    else:
+        _out = getattr(ctx, "output_dir", None)
+    output_dir = Path(_out or tempfile.gettempdir())
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    docx_path = output_dir / "proposal.docx"
+    docx_writer.build(proposal_md, docx_path, title="제안서")
+    return docx_path
+
+
+# ---------------------------------------------------------------------------
+# Step 9c: PDF compose via pdf_writer
+# ---------------------------------------------------------------------------
+
+
+def _compose_pdf(proposal_md: str, ctx) -> Path:
+    """Write proposal markdown to a .pdf file using pdf_writer (fpdf2)."""
+    if isinstance(ctx, dict):
+        _out = ctx.get("output_dir")
+    else:
+        _out = getattr(ctx, "output_dir", None)
+    output_dir = Path(_out or tempfile.gettempdir())
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    pdf_path = output_dir / "proposal.pdf"
+    pdf_writer.build(proposal_md, pdf_path, title="제안서")
+    return pdf_path
 
 
 # ---------------------------------------------------------------------------
@@ -608,25 +735,41 @@ def _build_summary(rfp: dict, outline: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
+_VALID_FORMATS = {"hwpx", "hwp", "docx", "pdf"}
+
+
+def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -> dict:
     """Korean RFP→draft pipeline entry point.
 
     Args:
         intake: Dict with keys like rfp_path, company_deck_path, pricing,
                 team, differentiators, win_themes, etc.
         ctx: RunContext instance with 'budget' (RunBudget) and channel fields.
+        format: Output format — "pdf" (default; in-process via fpdf2, requires
+                a CJK font — see pdf_writer), "docx" (Microsoft Word, in-process
+                via docx_writer), "hwpx" (Hancom, via the hwpx-core subprocess
+                chain), or "hwp" (alias for hwpx, extension renamed at upload).
+                PDF is the default because it is the only fully in-process path
+                with no subprocess-CLI-contract fragility.
 
     Returns:
         Dict with:
-            hwpx_path: str — path to generated .hwpx file
+            output_path: str — path to the generated file (canonical key)
+            hwpx_path: str — same as output_path (backward-compat alias)
             summary_md: str — Korean Markdown summary
             unsourced_ratio: float — citation unsourced ratio after lint
             phase_timings_ms: dict — per-phase timing in milliseconds
 
     Raises:
+        ValueError: If *format* is not one of the supported values.
         RuntimeError: If KIMBISEO_ENABLE_RFP_MODE=1 and REFERENCES_DIR is missing.
         ProposePipelineNeedsInputError: When user input is needed to proceed.
     """
+    if format not in _VALID_FORMATS:
+        raise ValueError(
+            f"지원하지 않는 출력 형식입니다: '{format}'. "
+            f"허용 값: {sorted(_VALID_FORMATS)}."
+        )
     # Validate environment (only when RFP mode is enabled)
     _validate_env_or_raise()
 
@@ -650,6 +793,7 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
 
     parsed = _parsers_parallel(intake)
     budget.check("research")
+    _check_cancel()  # phase boundary: after parsers
     phase_timings["parsers_ms"] = int((time.perf_counter() - t0) * 1000)
 
     # Progress 3/9 — 사업 구조 분석
@@ -661,13 +805,25 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     rfp = _extract_rfp_structure(tender_text)
 
     if len(rfp.get("required_sections", [])) < 3:
-        # Fall back to canonical list before raising
-        canonical_text = _read_reference_prompt("rfp-structure-patterns.md")
-        if canonical_text:
-            rfp["required_sections"] = _CANONICAL_SECTIONS
-        raise ProposePipelineNeedsInputError(missing_fields=["confirm_canonical_sections"])
+        # RFP structure extraction yielded too few sections — almost always
+        # because the LLM JSON parse failed on a huge tender body. Fall back
+        # to the canonical Korean proposal section list and CONTINUE.
+        #
+        # Previously this raised ProposePipelineNeedsInputError unconditionally
+        # *after* populating the fallback — making the fallback dead code and
+        # the whole pipeline structurally guaranteed to fail (the agent then
+        # retried compose_hwpx_draft, bloating history until a 200K-token
+        # `prompt is too long` 400). _CANONICAL_SECTIONS is a hard-coded
+        # 7-section list that always exists; it is a safe autonomous default
+        # ("no permission asking" RFP mode), so there is no need to raise.
+        _log.warning(
+            "RFP 구조 추출 결과 부족(%d개) — 표준 섹션 목록(%d개)으로 대체하고 계속 진행",
+            len(rfp.get("required_sections", [])), len(_CANONICAL_SECTIONS),
+        )
+        rfp["required_sections"] = list(_CANONICAL_SECTIONS)
 
     phase_timings["rfp_extract_ms"] = int((time.perf_counter() - t1) * 1000)
+    _check_cancel()  # phase boundary: after RFP structure extraction
 
     # Step 4: gap-filling — inject [확인 필요] placeholders for soft fields
     missing = _check_gap_fields(intake)
@@ -693,6 +849,7 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     t3 = time.perf_counter()
     outline = _generate_outline(rfp, parsed)
     phase_timings["outline_ms"] = int((time.perf_counter() - t3) * 1000)
+    _check_cancel()  # phase boundary: after outline generation
 
     # Progress 6/9 — 본문 작성
     _post_progress(ctx, step=6, total=9, label="본문 작성 중 (섹션별 초안 생성)", eta_seconds=6 * 60)
@@ -700,8 +857,10 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     # Step 7: draft expansion
     t4 = time.perf_counter()
     budget.check("draft")
+    _check_cancel()  # phase boundary: before expensive draft expansion
     proposal_md = _expand_draft(outline, parsed)
     phase_timings["draft_ms"] = int((time.perf_counter() - t4) * 1000)
+    _check_cancel()  # phase boundary: after draft expansion
 
     # Progress 7/9 — 출처 검증
     _post_progress(ctx, step=7, total=9, label="출처 검증 (citation lint)")
@@ -710,32 +869,74 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext") -> dict:
     t5 = time.perf_counter()
     proposal_md, unsourced_ratio = _lint_and_retry(proposal_md)
     phase_timings["lint_ms"] = int((time.perf_counter() - t5) * 1000)
+    _check_cancel()  # phase boundary: after citation lint
 
-    # Progress 8/9 — HWPX 변환
-    _post_progress(ctx, step=8, total=9, label="HWPX 변환 및 문서 검증")
+    # Step 8.5: finalize for 발주처 delivery. proposal_md (with [src: ...]
+    # tokens) was just consumed by the linter; the compose stage gets the
+    # cleaned proposal_final_md — citation tokens stripped, (... · TBD)
+    # markers rewritten as natural Korean. An unresolved P0 TBD
+    # (budget/price/scale) raises ProposalFinalizeError, which propagates
+    # like ProposePipelineNeedsInputError and is surfaced to the user.
+    proposal_final_md = proposal_finalize.finalize(proposal_md)
 
-    # Step 9: HWPX compose via hwpx_runner
+    # Progress 8/9 — 문서 변환
+    _format_label = {"docx": "DOCX", "pdf": "PDF"}.get(format, "HWPX")
+    _post_progress(ctx, step=8, total=9, label=f"{_format_label} 변환 및 문서 검증")
+
+    # Step 9: compose — hwpx_runner (hwpx/hwp), docx_writer (docx), or
+    # pdf_writer (pdf). hwpx and hwp both produce .hwpx; the extension is
+    # renamed to .hwp at upload time via KIMBISEO_OUTPUT_EXTENSION.
     t6 = time.perf_counter()
     budget.start("compose")
-    hwpx_path = _compose_hwpx(proposal_md, ctx)
+
+    if format == "docx":
+        output_file = _compose_docx(proposal_final_md, ctx)
+    elif format == "pdf":
+        output_file = _compose_pdf(proposal_final_md, ctx)
+    else:
+        output_file = _compose_hwpx(proposal_final_md, ctx)
+
     budget.check("compose")
+    _check_cancel()  # phase boundary: after document build
     phase_timings["compose_ms"] = int((time.perf_counter() - t6) * 1000)
 
     # Progress 9/9 — 업로드 준비 완료
     _post_progress(ctx, step=9, total=9, label="업로드 준비 완료")
 
     result = {
-        "hwpx_path": str(hwpx_path),
+        "output_path": str(output_file),
+        "hwpx_path": str(output_file),   # backward-compat alias
         "summary_md": _build_summary(rfp, outline),
         "unsourced_ratio": unsourced_ratio,
         "phase_timings_ms": phase_timings,
     }
 
-    # Best-effort Notion KB backup — must not crash the pipeline
-    try:
-        result["notion_backup_url"] = notion_kb.record_draft(intake, result)
-    except Exception as _kb_exc:  # noqa: BLE001
-        _log.warning("notion_kb.record_draft 예외 (파이프라인 계속): %s", _kb_exc)
+    # Notion KB backup is opt-in. The primary deliverable from a draft
+    # request is the file (.hwpx/.hwp/.docx). The Notion page is a
+    # secondary archival side-effect; users found it surprising when
+    # asking for a file and receiving a Notion page too. Enable via
+    # KIMBISEO_ENABLE_NOTION_KB_BACKUP=1 (also requires
+    # KIMBISEO_DRAFTS_PARENT_PAGE_ID inside record_draft).
+    if os.environ.get("KIMBISEO_ENABLE_NOTION_KB_BACKUP") == "1":
+        try:
+            result["notion_backup_url"] = notion_kb.record_draft(intake, result)
+        except Exception as _kb_exc:  # noqa: BLE001
+            _log.warning("notion_kb.record_draft 예외 (파이프라인 계속): %s", _kb_exc)
+            result["notion_backup_url"] = None
+    else:
         result["notion_backup_url"] = None
+
+    # Project-memory auto-write — every successful draft creates/updates a
+    # row in the 프로젝트 Notion DB so the team's RFP work compounds across
+    # sessions. Best-effort: silently returns None when NOTION_PROJECTS_DB_ID
+    # is unset (local dev / new install), and any Notion API error is
+    # swallowed inside projects.create_project_page so the pipeline never
+    # crashes on KB write failures.
+    try:
+        from services import projects as _projects
+        result["project_page_url"] = _projects.create_project_page(intake)
+    except Exception as _proj_exc:  # noqa: BLE001
+        _log.warning("projects.create_project_page 예외 (파이프라인 계속): %s", _proj_exc)
+        result["project_page_url"] = None
 
     return result

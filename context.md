@@ -86,7 +86,7 @@ The deep-interview spec resolved these as Non-Goals; future contributors should 
 
 - **No rigid project schema.** Notion access must remain organic; do not reintroduce the deleted 12-property project tracker.
 - **No scheduled / proactive messaging.** Bot must be DM'd or mentioned to act.
-- **No output formats other than HWPX.** Not raw `.hwp`, not `.docx`, not PDF. Delegate to `hwpx-core` skill via the [`hwpx_runner`](services/hwpx_runner.py) seam; do not reimplement HWP generation.
+- **Output formats: HWPX (default), HWP (extension rename), DOCX (via python-docx). No PDF support.** Delegate HWPX/HWP generation to `hwpx-core` skill via the [`hwpx_runner`](services/hwpx_runner.py) seam; do not reimplement HWP generation.
 - **No multi-RFP batch mode.** One RFP per pipeline invocation.
 - **No automated draft revision rounds.** User reviews + iterates manually after the first `.hwpx` lands.
 - **Scale ≤10 users.** Internal tool at TheKIE DX; no multi-tenant assumptions, no per-user quotas.
@@ -124,6 +124,21 @@ EXA_API_KEY=<for web_search fallback>
 Required Slack OAuth scopes: `channels:history`, `groups:history`, `im:history`, `files:read`, `files:write`. Adding scopes requires reinstalling the app to the workspace.
 
 Manual 3-step verification: see [docs/rfp_hwp_runbook.md](docs/rfp_hwp_runbook.md).
+
+## Output formats
+
+The compose pipeline supports three output formats via the `format`
+parameter on `compose_hwpx_draft`:
+
+- `format="hwpx"` (default) — produces a true HWPX file
+- `format="hwp"` — produces HWPX content but uploads with a .hwp
+  extension; modern Hancom Office opens both seamlessly. Useful when
+  recipients expect the older extension. Set
+  `KIMBISEO_OUTPUT_EXTENSION=.hwp` to make this the default extension
+  for all uploads.
+- `format="docx"` — produces a Microsoft Word file via python-docx.
+  Recipients without Hancom Office (e.g. partners using Microsoft 365)
+  open this natively.
 
 ---
 

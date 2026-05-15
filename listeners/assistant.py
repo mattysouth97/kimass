@@ -14,6 +14,7 @@ import requests
 from slack_bolt import Assistant
 
 from services.agent import run as agent_run
+from services.slack_feedback import run_with_heartbeat
 from services.thread_state import STORE
 
 _MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
@@ -25,6 +26,18 @@ _SUPPORTED_EXTENSIONS = {
     ".hwpx": "hwpx",
     ".pdf": "pdf",
     ".txt": "raw_text",
+}
+
+# Magic-byte signatures per accepted file kind. Validated after download so
+# that an unexpected content type (e.g. HTML disguised as PDF when the Slack
+# token lacks files:read scope) is caught before being handed to a downstream
+# extractor whose error message would be confusing ("PDFium: Data format error").
+# raw_text has no magic — txt validation already happens via mimetype gate in
+# _accept_file.
+_MAGIC_BYTES: dict[str, tuple[bytes, ...]] = {
+    "pdf":  (b"%PDF-",),
+    "hwpx": (b"PK\x03\x04",),               # ZIP container
+    "hwp":  (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),  # OLE/CFB
 }
 
 SUGGESTED_PROMPTS = [
@@ -98,11 +111,12 @@ def _format_uploaded_file_note(cached: dict) -> str:
     )
 
 
-def _download_file(file: dict) -> Path:
+def _download_file(file: dict, kind: str | None = None) -> Path:
     """Download a Slack file to a temp directory and return its path.
 
-    Enforces a 50 MB size cap and restricts downloads to files.slack.com.
-    Raises RuntimeError with a Korean message on host or size violations.
+    Enforces a 50 MB size cap, restricts downloads to files.slack.com, and
+    validates magic bytes against the expected file kind. Raises RuntimeError
+    with a Korean message on host, size, content-type, or magic-byte violations.
     """
     url = file.get("url_private_download") or file.get("url_private", "")
     parsed = urlparse(url)
@@ -117,6 +131,20 @@ def _download_file(file: dict) -> Path:
         timeout=30,
     ) as resp:
         resp.raise_for_status()
+
+        # Slack returns 200 + a generic HTML landing page when the bot
+        # token lacks the `files:read` scope (instead of a 401). Detecting
+        # this here saves the downstream RFP extractor from a confusing
+        # "PDFium: Data format error" — the symptom that initially looked
+        # like a corrupt PDF was actually an unauthenticated download.
+        content_type = resp.headers.get("Content-Type", "").lower()
+        if content_type.startswith("text/html"):
+            raise RuntimeError(
+                "Slack 파일 다운로드에 실패했습니다 (HTML 응답 수신). "
+                "Slack 앱의 OAuth & Permissions에 `files:read` 봇 토큰 스코프가 "
+                "추가되어 있는지 확인하고, 추가 후 워크스페이스에 재설치해 주세요."
+            )
+
         content_length = int(resp.headers.get("Content-Length", 0))
         if content_length > _MAX_DOWNLOAD_BYTES:
             raise RuntimeError(
@@ -139,6 +167,21 @@ def _download_file(file: dict) -> Path:
             raise RuntimeError(
                 "파일 크기가 허용된 한도(50MB)를 초과합니다 (스트리밍 중 감지)"
             )
+
+    # Magic-byte validation — defense in depth beyond Content-Type. Catches
+    # cases where Slack returns a valid binary that still isn't the file we
+    # asked for (corrupted CDN response, scope downgrade, etc).
+    expected_magics = _MAGIC_BYTES.get(kind) if kind else None
+    if expected_magics:
+        with dest.open("rb") as f:
+            head = f.read(16)
+        if not any(head.startswith(m) for m in expected_magics):
+            dest.unlink(missing_ok=True)
+            raise RuntimeError(
+                f"다운로드된 파일이 {kind.upper()} 형식이 아닙니다. "
+                "Slack 앱의 `files:read` 스코프와 파일 무결성을 확인해 주세요."
+            )
+
     return dest
 
 
@@ -176,7 +219,7 @@ def register_assistant(app):
                 downloaded = []
                 for file, kind in accepted:
                     try:
-                        dest = _download_file(file)
+                        dest = _download_file(file, kind=kind)
                         size_kb = round(file.get("size", 0) / 1024, 1)
                         STORE.set_cached_file(thread_ts, {
                             "path": str(dest),
@@ -222,15 +265,23 @@ def register_assistant(app):
             if cached_file:
                 user_text = _format_uploaded_file_note(cached_file) + user_text
 
-            answer = agent_run(
-                user_text=user_text,
-                thread_ts=thread_ts,
-                channel_id=payload.get("channel") or context.get("channel_id"),  # payload primary; Bolt's assistant context lacks channel_id on these events
-                slack_client=client,
+            # run_with_heartbeat posts a liveness ping if agent_run blocks past
+            # ~25s — so a slow multi-tool turn or Claude Code delegation reads
+            # as "still working", not "crashed". agent_run itself never returns
+            # an empty string anymore (it explains iteration-cap / empty-response
+            # cases), so the `or` fallback is belt-and-suspenders only.
+            answer = run_with_heartbeat(
+                say,
+                lambda: agent_run(
+                    user_text=user_text,
+                    thread_ts=thread_ts,
+                    channel_id=payload.get("channel") or context.get("channel_id"),  # payload primary; Bolt's assistant context lacks channel_id on these events
+                    slack_client=client,
+                ),
             )
             say(answer or "응답을 생성하지 못했습니다.")
         except Exception as e:
             logger.exception(f"user_message 핸들러 오류: {e}")
-            say("죄송합니다, 처리 중 오류가 발생했습니다.")
+            say("죄송합니다, 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.")
 
     app.assistant(assistant)

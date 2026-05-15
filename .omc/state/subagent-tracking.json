@@ -1,31 +1,26 @@
 {
   "agents": [
     {
-      "agent_id": "ae31e82970f96272a",
-      "agent_type": "general-purpose",
-      "started_at": "2026-05-13T03:42:47.551Z",
-      "parent_mode": "none",
-      "status": "running"
-    },
-    {
-      "agent_id": "abe2923dd0cb08953",
-      "agent_type": "Explore",
-      "started_at": "2026-05-13T03:54:33.678Z",
+      "agent_id": "ac50ec03c1b84bfee",
+      "agent_type": "ruflo-core:coder",
+      "started_at": "2026-05-14T18:50:42.260Z",
       "parent_mode": "none",
       "status": "completed",
-      "completed_at": "2026-05-13T03:56:49.566Z",
-      "duration_ms": 135888
+      "completed_at": "2026-05-14T18:55:27.608Z",
+      "duration_ms": 285348
     },
     {
-      "agent_id": "a040329baf16442bb",
-      "agent_type": "general-purpose",
-      "started_at": "2026-05-13T04:00:18.051Z",
+      "agent_id": "a50686dcf9087d9f4",
+      "agent_type": "ruflo-core:coder",
+      "started_at": "2026-05-14T18:51:10.018Z",
       "parent_mode": "none",
-      "status": "running"
+      "status": "completed",
+      "completed_at": "2026-05-14T18:56:17.203Z",
+      "duration_ms": 307185
     }
   ],
-  "total_spawned": 3,
-  "total_completed": 1,
+  "total_spawned": 2,
+  "total_completed": 2,
   "total_failed": 0,
-  "last_updated": "2026-05-13T04:00:18.163Z"
+  "last_updated": "2026-05-14T18:56:17.316Z"
 }

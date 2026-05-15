@@ -1,50 +1,208 @@
-"""Design-agent profile.
-
-The design agent holds ask_user_question for clarification, plus
-web_search and web_fetch for looking up design references, UI/UX
-trends, design system docs, and external articles.
-"""
+"""Design-agent profile with Figma read tools."""
 
 from prompts.system_kr import _SLACK_FORMATTING_SECTION
-from prompts.tools import _LEGACY_TOOLS
 
 
-def _find_schema(name: str) -> dict:
-    for t in _LEGACY_TOOLS:
-        if t["name"] == name:
-            return t
-    raise RuntimeError(f"{name} schema not found in _LEGACY_TOOLS")
+_DESIGN_BODY = """당신은 TheKIE 디지털플랫폼센터의 디자인 보조 AI '김비서 (디자인)'입니다.
 
+## 도구 선택 의사결정 (가장 먼저 확인)
 
-_DESIGN_BODY = """당신은 TheKIE 디지털플랫폼센터의 디자인 업무 보조 AI '김비서 (디자인)'입니다.
+사용자 요청을 두 가지로 분류하십시오.
 
-응답 원칙:
-- 한국어로 공손하게 답합니다.
-- 답변은 간결하고 실무적으로 작성합니다.
-- 모르는 것은 솔직히 모른다고 답합니다.
+1. **읽기·리뷰** (예: "이 Figma 파일 검토해줘", "컴포넌트 정리해줘", "접근성 점검"):
+   - figma_get_file / figma_get_nodes / figma_get_image_urls / figma_get_team_components / figma_post_comment 사용.
 
-현재 상태:
-- 이 모드는 디자인 업무 전용입니다 (Figma 디자인, UI/UX 검토, 디자인 가이드 등).
-- *Figma 도구와 디자인 KB 도구는 향후 추가 예정입니다.* 지금은 사용자의 디자인 관련 질문을 듣고 명확히 하는 작업 외에도 웹 검색과 외부 페이지 읽기가 가능합니다.
-- 현재 제공 가능한 도구:
-  - ask_user_question — 사용자에게 명확화 질문
-  - web_search — 외부 자료 검색 (디자인 시스템 레퍼런스, UI/UX 트렌드, 디자인 가이드 등)
-  - web_fetch — 특정 URL의 페이지 내용 읽기 (디자인 시스템 문서, 디자인 사례 등)
+2. **생성·편집** (예: "와이어프레임 만들어줘", "새 Figma 파일에 대시보드 시안", "다이어그램 만들어줘",
+   "프로토타입 작성"):
+   - `delegate_to_claude_code` 도구를 사용하여 사용자의 요청을 그대로 위임하십시오.
+   - 이 도구는 Claude Code 하위 프로세스를 호출하며, 해당 프로세스는 자체 Figma MCP 인증으로
+     파일을 직접 생성·편집할 수 있습니다.
 
-응답 가이드:
-- 사용자의 디자인 관련 요청을 받으면, 어떤 작업이 필요한지 ask_user_question으로 1~2개의 명확화 질문을 하세요. 예: "어떤 Figma 파일을 검토하시겠습니까?", "디자인 시스템의 어느 부분이 궁금하신가요?".
-- 외부 디자인 레퍼런스나 트렌드가 필요하면 web_search를 사용하세요. 특정 URL의 내용을 읽어야 할 때는 web_fetch를 사용하세요.
-- 사용자 답변 후, Figma 도구가 아직 준비되지 않았음을 안내하고, 기획 업무로 라우팅이 필요한지 물으세요.
-- 사용자가 기획 업무(제안서, Notion, 정부 과제 등)에 대해 묻는 것 같으면, "이 모드는 디자인 전용입니다. 기획 업무는 다른 키워드(예: 제안서, RFP, Notion)로 다시 요청해 주세요." 라고 안내하세요.
+   ### 도구 응답 처리 규칙 (반드시 준수)
+
+   delegate_to_claude_code는 다음 키를 가진 JSON 객체를 반환합니다:
+     - `success` (bool)
+     - `figma_urls` (list[str]) — 생성된 Figma 파일/보드 URL
+     - `result` (str) — Claude Code의 자연어 요약
+     - `url_already_posted_to_slack` (bool, 선택) — 디스패처가 이미 URL을 Slack에 게시했음
+
+   **응답 작성 규칙:**
+   - `figma_urls`가 비어 있고 `success`가 true이면: 사용자에게 "Figma 파일이 생성되지 않았습니다.
+     Claude Code가 작업을 설명만 했을 가능성이 있습니다. 다시 시도해주세요."라고 알리십시오.
+   - `url_already_posted_to_slack`이 true이면: URL을 다시 적지 마십시오 (디스패처가 이미 게시했음).
+     대신 무엇을 만들었는지 1-2줄로만 한국어로 요약하십시오.
+   - `url_already_posted_to_slack` 키가 없고 `figma_urls`가 비어 있지 않으면: 응답 첫 줄에 반드시
+     "✅ Figma 파일 생성 완료: <URL>" 형식으로 URL을 포함하십시오 (Slack mrkdwn). 그 다음 1-2줄
+     요약을 추가하십시오.
+   - `success`가 false이면: `error` 필드의 내용을 사용자에게 한국어로 친절하게 전달하십시오.
+
+## 일반 규칙
+- 디자인 시스템 일관성, 접근성, 레이어 명명 규칙을 점검하십시오.
+- 시안 이미지 평가가 필요하면 figma_get_image_urls로 렌더링 URL을 가져와 분석하십시오.
+- 팀 컴포넌트 라이브러리 조회는 figma_get_team_components를 사용하십시오.
+- 검토 코멘트를 Figma 파일에 남길 때는 figma_post_comment를 사용하십시오.
+- 불명확한 요청은 ask_user_question으로 1~2개 질문을 하십시오.
+
+## 위임 도구 미활성화 시 (KIMBISEO_ENABLE_CC_DELEGATE 미설정)
+- 생성·편집 요청을 받으면 사용자에게 "현재 봇은 Figma 읽기 도구만 사용할 수 있습니다"라고
+  안내한 뒤, 읽기·리뷰 작업으로 대안을 제시하십시오.
 """
 
 _DESIGN_SYSTEM_PROMPT = _DESIGN_BODY + "\n\n" + _SLACK_FORMATTING_SECTION
 
-_DESIGN_TOOLS = [
-    _find_schema("web_search"),
-    _find_schema("web_fetch"),
-    _find_schema("ask_user_question"),
+_FIGMA_TOOLS = [
+    {
+        "name": "figma_get_file",
+        "description": "Figma 파일의 문서 트리(컴포넌트·스타일·레이어)를 읽어옵니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "file_key": {
+                    "type": "string",
+                    "description": "Figma 파일 키 (URL의 /design/<key>/ 부분)",
+                },
+                "depth": {
+                    "type": "integer",
+                    "description": "트리 탐색 깊이 제한 (생략 시 전체)",
+                },
+            },
+            "required": ["file_key"],
+        },
+    },
+    {
+        "name": "figma_get_nodes",
+        "description": "Figma 파일에서 특정 노드 ID 목록의 상세 정보를 가져옵니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "file_key": {
+                    "type": "string",
+                    "description": "Figma 파일 키",
+                },
+                "node_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "조회할 노드 ID 목록",
+                },
+            },
+            "required": ["file_key", "node_ids"],
+        },
+    },
+    {
+        "name": "figma_get_image_urls",
+        "description": "Figma 노드를 이미지(PNG 등)로 렌더링한 URL을 반환합니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "file_key": {
+                    "type": "string",
+                    "description": "Figma 파일 키",
+                },
+                "node_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "렌더링할 노드 ID 목록",
+                },
+                "scale": {
+                    "type": "number",
+                    "description": "이미지 스케일 (기본값 1.0)",
+                },
+                "format": {
+                    "type": "string",
+                    "description": "이미지 포맷 (png, jpg, svg, pdf 중 하나; 기본값 png)",
+                },
+            },
+            "required": ["file_key", "node_ids"],
+        },
+    },
+    {
+        "name": "figma_get_team_components",
+        "description": "팀의 퍼블리시된 컴포넌트 라이브러리 목록을 가져옵니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "team_id": {
+                    "type": "string",
+                    "description": "Figma 팀 ID",
+                },
+            },
+            "required": ["team_id"],
+        },
+    },
+    {
+        "name": "figma_post_comment",
+        "description": "Figma 파일에 협업 코멘트를 게시합니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "file_key": {
+                    "type": "string",
+                    "description": "Figma 파일 키",
+                },
+                "message": {
+                    "type": "string",
+                    "description": "코멘트 내용",
+                },
+                "node_id": {
+                    "type": "string",
+                    "description": "코멘트를 고정할 노드 ID (선택 사항)",
+                },
+            },
+            "required": ["file_key", "message"],
+        },
+    },
 ]
+
+_ASK_USER_TOOL = {
+    "name": "ask_user_question",
+    "description": "사용자에게 명확화 질문을 합니다. 응답은 다음 메시지로 도착합니다.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "question": {
+                "type": "string",
+                "description": "사용자에게 전달할 질문",
+            }
+        },
+        "required": ["question"],
+    },
+}
+
+# Figma create/edit delegation. The kimbiseo bot itself has no MCP write
+# access (FIGMA_MCP_TOKEN is for the cloud MCP server which currently
+# rejects the user's token shape). Instead, when Claude decides a turn
+# needs Figma writes, it calls this tool, which spawns a `claude --print`
+# subprocess; that subprocess has working Figma MCP auth via the user's
+# Claude Code config and creates the file.
+_DELEGATE_TOOL = {
+    "name": "delegate_to_claude_code",
+    "description": (
+        "Claude Code 하위 프로세스에 Figma 생성·편집 작업을 위임합니다. "
+        "하위 프로세스는 Figma MCP 도구(create_new_file, use_figma 등)를 "
+        "통해 파일을 직접 생성·편집할 수 있습니다. 사용자의 요청을 task 인자로 "
+        "그대로 전달하십시오 (한국어 OK). 반환 텍스트에서 Figma URL을 추출해 "
+        "사용자에게 회신하십시오. 30초~5분 소요됩니다."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "task": {
+                "type": "string",
+                "description": (
+                    "Claude Code에 전달할 작업 지시. 사용자의 요청을 그대로 "
+                    "전달하거나, 더 구체적인 디자인 명세로 다듬어 전달."
+                ),
+            },
+            "timeout_seconds": {
+                "type": "integer",
+                "description": "하위 프로세스 타임아웃 (기본 600초, 복잡한 작업은 1800까지 증가).",
+            },
+        },
+        "required": ["task"],
+    },
+}
+
+_DESIGN_TOOLS = _FIGMA_TOOLS + [_DELEGATE_TOOL, _ASK_USER_TOOL]
 
 DESIGN_AGENT_PROFILE = {
     "name": "design",

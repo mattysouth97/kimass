@@ -39,6 +39,12 @@ def _run(argv: list, timeout_s: int, stage: str) -> subprocess.CompletedProcess:
             timeout=timeout_s,
             encoding="utf-8",
             errors="replace",  # Windows cp949 protection
+            # Force the child's own stdout/stderr to UTF-8. Without this,
+            # analyze_template.py (which prints a Korean analysis report)
+            # crashes with UnicodeEncodeError under the Windows cp949 console
+            # codec — *after* it has already written its --style-map output,
+            # turning a successful run into a non-zero exit.
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
     except subprocess.TimeoutExpired:
         raise HwpxValidationError(stage="timeout", exit_code=0, stderr_tail="")
@@ -93,19 +99,25 @@ def _validate_hwpx_output(path: Path) -> None:
 
 
 def build(
-    template: str,
-    section_xml_path: Path,
-    output_path: Path,
     *,
+    output_path: Path,
+    template: str | None = None,
+    section_xml_path: Path | None = None,
     header_xml_path: Path | None = None,
     timeout_s: int = 300,
 ) -> Path:
-    """Build an .hwpx file from a template and section XML.
+    """Build an .hwpx file from the base template plus optional overrides.
+
+    Mirrors build_hwpx.py's real CLI: only ``--output`` is required. With no
+    ``template`` or ``section_xml_path`` this produces a bare base-template
+    .hwpx — useful as the input to analyze_template() for style extraction.
 
     Args:
-        template: Template name (base|gonmun|report|minutes|proposal) or path.
-        section_xml_path: Path to section body XML fragment.
         output_path: Destination .hwpx path.
+        template: Optional document-type overlay. build_hwpx.py only accepts
+            gonmun|report|minutes; pass None to use the base template.
+        section_xml_path: Optional section body XML to override section0.xml.
+            When None, the template's own section0.xml is kept.
         header_xml_path: Optional path to header XML (overrides template header).
         timeout_s: Subprocess timeout in seconds.
 
@@ -118,10 +130,12 @@ def build(
     argv = [
         "python",
         str(SKILL_DIR / "scripts" / "build_hwpx.py"),
-        "--template", template,
-        "--section", str(section_xml_path),
         "--output", str(output_path),
     ]
+    if template is not None:
+        argv += ["--template", template]
+    if section_xml_path is not None:
+        argv += ["--section", str(section_xml_path)]
     if header_xml_path is not None:
         argv += ["--header", str(header_xml_path)]
     _run(argv, timeout_s, stage="build")
@@ -212,11 +226,15 @@ def md_parser(
     Raises:
         HwpxValidationError: On non-zero exit or timeout.
     """
+    # md_parser.py's CLI is `md_parser.py [--output OUTPUT] input` — the
+    # output path is an *option*, not a second positional. Passing it
+    # positionally made argparse reject it ("unrecognized arguments"),
+    # which surfaced as `HwpxValidationError: md_parser failed (exit=2)`.
     argv = [
         "python",
         str(SKILL_DIR / "scripts" / "md_parser.py"),
         str(md_path),
-        str(out_parsed_json_path),
+        "--output", str(out_parsed_json_path),
     ]
     _run(argv, timeout_s, stage="md_parser")
     return out_parsed_json_path
@@ -227,6 +245,7 @@ def xml_writer(
     output_xml_path: Path,
     *,
     style_config_path: Path | None = None,
+    wrap_section: bool = False,
     timeout_s: int = 60,
 ) -> Path:
     """Convert a parsed JSON file to an HWP XML fragment via hwpx-core xml_writer.py.
@@ -234,7 +253,13 @@ def xml_writer(
     Args:
         parsed_json_path: Path to parsed JSON produced by md_parser.
         output_xml_path: Destination XML fragment path.
-        style_config_path: Optional path to a styles JSON configuration file.
+        style_config_path: Path to a styles JSON configuration file. xml_writer.py
+            requires this (--style-config is mandatory); produce one with
+            analyze_template(). Optional here only so callers that pre-supply a
+            wrapped fragment can still reach the seam.
+        wrap_section: When True, pass --wrap-section so the output is a complete
+            <hs:sec> document body — required when the result is fed to build()
+            as section_xml_path (build_hwpx --section overrides section0.xml).
         timeout_s: Subprocess timeout in seconds.
 
     Returns:
@@ -251,5 +276,41 @@ def xml_writer(
     ]
     if style_config_path is not None:
         argv += ["--style-config", str(style_config_path)]
+    if wrap_section:
+        argv.append("--wrap-section")
     _run(argv, timeout_s, stage="xml_writer")
     return output_xml_path
+
+
+def analyze_template(
+    hwpx_path: Path,
+    style_map_path: Path,
+    *,
+    timeout_s: int = 60,
+) -> Path:
+    """Extract a style-map JSON from an .hwpx via hwpx-core analyze_template.py.
+
+    The style map is the --style-config input that xml_writer() requires; it
+    maps logical style names (heading_1, body, bullet, table_header, …) to the
+    charPr/paraPr IDs defined in the source .hwpx's header.xml.
+
+    Args:
+        hwpx_path: Source .hwpx whose styles should be extracted (e.g. a bare
+            base-template .hwpx produced by build()).
+        style_map_path: Destination styles JSON path.
+        timeout_s: Subprocess timeout in seconds.
+
+    Returns:
+        style_map_path after a successful run.
+
+    Raises:
+        HwpxValidationError: On non-zero exit or timeout.
+    """
+    argv = [
+        "python",
+        str(SKILL_DIR / "scripts" / "analyze_template.py"),
+        str(hwpx_path),
+        "--style-map", str(style_map_path),
+    ]
+    _run(argv, timeout_s, stage="analyze_template")
+    return style_map_path

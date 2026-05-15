@@ -1,0 +1,15 @@
+{
+  "active": false,
+  "current_phase": "completed",
+  "completed_at": "2026-05-13T04:50:00Z",
+  "final_ambiguity": "0.165",
+  "rounds_completed": "8",
+  "spec_path": "c:/Users/Nam/Desktop/Slack-App/.omc/specs/deep-interview-kimbiseo-rfp-to-hwp-pipeline.md",
+  "next_stage": "ralplan->autopilot",
+  "_meta": {
+    "mode": "deep-interview",
+    "sessionId": null,
+    "updatedAt": "2026-05-13T04:47:56.844Z",
+    "updatedBy": "state_write_tool"
+  }
+}

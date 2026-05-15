@@ -119,7 +119,7 @@ def _mock_download(dest_path: Path):
 @patch("listeners.assistant._download_file")
 def test_hwp_accepted_cached_ack_no_agent(mock_dl, tmp_path):
     dest = tmp_path / "rfp.hwp"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
 
     file = _make_file("rfp.hwp", "application/octet-stream", size=51200)
     say, set_status, _ = _invoke_handler(_make_payload([file]), thread_ts="T-hwp")
@@ -142,7 +142,7 @@ def test_hwp_accepted_cached_ack_no_agent(mock_dl, tmp_path):
 @patch("listeners.assistant._download_file")
 def test_hwpx_accepted(mock_dl, tmp_path):
     dest = tmp_path / "doc.hwpx"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
 
     file = _make_file("doc.hwpx", "application/octet-stream")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-hwpx")
@@ -154,7 +154,7 @@ def test_hwpx_accepted(mock_dl, tmp_path):
 @patch("listeners.assistant._download_file")
 def test_pdf_accepted(mock_dl, tmp_path):
     dest = tmp_path / "rfp.pdf"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
 
     file = _make_file("rfp.pdf", "application/pdf")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-pdf")
@@ -166,7 +166,7 @@ def test_pdf_accepted(mock_dl, tmp_path):
 @patch("listeners.assistant._download_file")
 def test_txt_small_accepted_as_raw_text(mock_dl, tmp_path):
     dest = tmp_path / "brief.txt"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
 
     file = _make_file("brief.txt", "text/plain", size=10240)
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-txt")
@@ -195,7 +195,7 @@ def test_octet_stream_without_known_ext_rejected():
 @patch("listeners.assistant._download_file")
 def test_octet_stream_with_hwp_ext_accepted(mock_dl, tmp_path):
     dest = tmp_path / "rfp2.hwp"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
 
     file = _make_file("rfp2.hwp", "application/octet-stream")
     say, _, _ = _invoke_handler(_make_payload([file]), thread_ts="T-octet-hwp")
@@ -210,7 +210,7 @@ def test_multiple_files_valid_and_invalid(mock_dl, tmp_path):
     dest_hwp = tmp_path / "a.hwp"
     dest_pdf = tmp_path / "b.pdf"
 
-    def fake_dl(file_dict):
+    def fake_dl(file_dict, **kw):
         name = file_dict["name"]
         dest = tmp_path / name
         dest.write_bytes(b"x")
@@ -238,7 +238,7 @@ def test_multiple_files_valid_and_invalid(mock_dl, tmp_path):
 
 @patch("listeners.assistant._download_file")
 def test_thread_file_cache_isolated_per_thread(mock_dl, tmp_path):
-    def fake_dl(file_dict):
+    def fake_dl(file_dict, **kw):
         dest = tmp_path / file_dict["name"]
         dest.write_bytes(b"x")
         return dest
@@ -423,7 +423,7 @@ def test_file_with_text_invokes_agent_run(mock_agent, mock_dl, tmp_path):
     The previous behavior dropped the text and just acked the file,
     creating an upload+text → ack → no-response loop."""
     dest = tmp_path / "rfp.hwpx"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
     mock_agent.return_value = "응답 메시지"
 
     file = _make_file("rfp.hwpx", "application/octet-stream", size=51200)
@@ -456,7 +456,7 @@ def test_file_without_text_does_not_invoke_agent_run(mock_agent, mock_dl, tmp_pa
     """Regression guard: file-only upload (no text) still parks the file
     and returns without calling agent_run, just like before."""
     dest = tmp_path / "rfp.hwpx"
-    mock_dl.side_effect = lambda f: (dest.write_bytes(b"x") or dest)
+    mock_dl.side_effect = lambda f, **kw: (dest.write_bytes(b"x") or dest)
 
     file = _make_file("rfp.hwpx", "application/octet-stream", size=51200)
     _invoke_handler(_make_payload([file], text=""), thread_ts="T-file-only")

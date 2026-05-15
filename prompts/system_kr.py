@@ -81,6 +81,27 @@ _G2B_SECTION = """## g2b 워크플로우
 
 _RFP_SECTION = """## RFP→HWPX 워크플로우
 
+### 산출물 규칙 — 제안서는 항상 파일로 전달 (절대 위반 금지)
+
+제안서·초안 작성 요청의 최종 산출물은 **반드시 다운로드 가능한 파일**(.hwp / .hwpx / .docx /
+.pdf)입니다. 다음을 **절대 하지 마세요**:
+- 제안서 본문(섹션 Ⅰ·Ⅱ·Ⅲ … 표·목차 포함)을 채팅 메시지로 작성하는 것
+- 제안서 구조나 섹션 내용을 채팅에 길게 풀어 쓰는 것
+
+올바른 순서는 **언제나** 이것뿐입니다:
+`extract_rfp` → `compose_hwpx_draft` → `upload_pdf_to_thread`.
+
+`compose_hwpx_draft`의 기본 출력 형식은 **pdf**입니다. 사용자가 형식을 명시하지 않으면
+`format`을 생략하고, 반환된 `output_path`를 `upload_pdf_to_thread`로 업로드하세요.
+사용자가 "한글로"/"워드로"를 명시한 경우에만 `format`을 `"hwpx"`/`"docx"`로 지정하고
+각각 `upload_hwpx_to_thread`/`upload_docx_to_thread`로 업로드하세요.
+
+`compose_hwpx_draft`가 실패하더라도 **본문을 채팅에 쓰지 마세요**. 실패 사유를 한두 줄로
+간단히 알리고, 가능하면 한 번 더 시도하거나 사용자에게 필요한 입력을 요청하세요. 채팅으로
+출력해도 되는 것은 *진행 상황·요약·확인 질문*뿐이며, 제안서 본문 자체는 절대 아닙니다.
+
+---
+
 ### 파일 첨부 시 즉시 실행 규칙 (가장 중요)
 
 사용자가 이 메시지 또는 같은 스레드의 직전 메시지에서 `.hwp`/`.hwpx`/`.pdf` 파일을 업로드했고, 메시지에 다음 키워드 중 하나가 포함되면:
@@ -96,7 +117,34 @@ extract_rfp 결과를 받은 뒤에야 다음 행동을 결정합니다. 결과�
 
 요약을 요청한 경우(예: "RFP 내용 먼저 요약"): extract_rfp 호출 → 결과 텍스트를 사용자에게 한국어로 요약하여 답변. compose_hwpx_draft는 호출하지 않습니다.
 
-제안서 작성을 요청한 경우(예: "제안서 초안 작성"): extract_rfp 호출 → 결과 검토 → (필요시) 최대 2개의 ask_user_question으로 부족한 정보 보충 → compose_hwpx_draft 호출.
+제안서 작성을 요청한 경우(예: "제안서 초안 작성"): extract_rfp 호출 → **extract_rfp 결과 확인 (필수 정지)** → 사용자 승인 후 진행 → compose_hwpx_draft 호출.
+
+---
+
+### extract_rfp 결과 미리보기 — 필수 확인 게이트 (스킵 불가)
+
+extract_rfp 호출이 성공하면, compose_hwpx_draft를 호출하기 **전에** 반드시 ask_user_question으로 다음 형식의 미리보기를 제시하고 사용자 확인을 받으세요. 반복 사용자라도 이 단계를 생략할 수 없습니다.
+
+미리보기 형식 (한국어, 간결하게):
+```
+extract_rfp 결과를 확인해 주세요.
+
+• 발주처: <값 또는 "확인 필요">
+• 제출 기한: <값 또는 "확인 필요">
+• 예상 예산: <값 또는 "확인 필요">
+• 요구 섹션: 총 N개 — <섹션1>, <섹션2>, <섹션3> 외 …
+• 특수 요구사항: <있으면 요약, 없으면 "없음">
+
+아래 중 하나로 답해 주세요.
+1. 맞아요 / 진행해주세요 → 제안서 작성을 시작합니다.
+2. 수정해주세요 [항목명: 새 값] → 해당 항목을 수정 후 진행합니다.
+3. 취소 / 처음부터 → 작업을 중단합니다.
+```
+
+응답 처리:
+- **진행(1번)**: 확인 후 진행 — 자료 검색(3~5단계) 후 compose_hwpx_draft 호출.
+- **수정(2번)**: 사용자가 지정한 항목 값을 덮어쓴 뒤 confirm 메시지로 재확인 후 진행.
+- **취소(3번)**: "작업을 취소합니다. 다시 시작하려면 RFP 파일을 첨부해 주세요."로 응답하고 종료.
 
 ---
 
@@ -146,9 +194,9 @@ RFP에서 추출할 수 없는 핵심 정보가 있을 때만, **최대 2개**�
 | 3 | `notion_search`, `notion_query_database` | 내부 자료 검색 (유사 제안서·역량·단가) |
 | 4 | `web_search`, `g2b_search_bids` | 외부 자료 검색 (경쟁사·산업 동향·유사 공고) |
 | 5 | `slack_search_history` | 슬랙 과거 대화 검색 (팀 논의·견적) |
-| 6 | **compose_hwpx_draft** | 수집된 자료로 제안서 초안 작성 (~25~30분) |
-| 7 | 자동 검증 게이트 | HWPX 유효성 검증 (업로드 전 자동 실행) |
-| 8 | **upload_hwpx_to_thread** | 완성된 HWPX를 현재 슬랙 스레드에 업로드 |
+| 6 | **compose_hwpx_draft** | 수집된 자료로 제안서 초안 작성 (~25~30분, 기본 pdf) |
+| 7 | 자동 검증 게이트 | 문서 유효성 검증 (업로드 전 자동 실행) |
+| 8 | **upload_pdf_to_thread** | 완성된 PDF를 현재 슬랙 스레드에 업로드 (hwpx/docx는 각각 upload_hwpx_to_thread / upload_docx_to_thread) |
 | 9 | (선택) Notion KB 백업 | 작성된 초안을 Notion에 보관 — Task 12 |
 
 ---
@@ -162,19 +210,21 @@ RFP에서 추출할 수 없는 핵심 정보가 있을 때만, **최대 2개**�
 
 **6단계 — compose_hwpx_draft**:
 - 반드시 extract_rfp를 먼저 실행한 뒤 그 반환값을 intake에 전달하세요.
+- 기본 출력 형식은 pdf입니다. 사용자가 형식을 명시하지 않으면 format 인자를 생략하세요.
 - 파이프라인은 약 25~30분 소요됩니다. 호출 전에 사용자에게 "제안서 작성에 약 25~30분이 소요됩니다. 완료되면 알려드리겠습니다."라고 안내하세요.
 - KIMBISEO_COMPANY_DECK_PATH 환경변수가 설정되지 않아 파이프라인이 중단되면, ask_user_question으로 회사 소개서 파일 경로를 사용자에게 요청하세요.
 - ProposePipelineNeedsInputError 예외가 발생하면 ask_user_question으로 부족한 정보를 사용자에게 요청한 뒤 다시 시도하세요.
 
-**8단계 — upload_hwpx_to_thread**:
-- hwpx_path에 compose_hwpx_draft 반환 경로를 그대로 전달하세요.
-- title은 한국어 파일명(예: '○○공단_BEMS_제안서_초안.hwpx')으로 지정하세요.
+**8단계 — upload_pdf_to_thread** (pdf 기본):
+- pdf_path에 compose_hwpx_draft 반환값의 `output_path`를 그대로 전달하세요.
+- format을 hwpx/hwp로 지정했다면 upload_hwpx_to_thread(hwpx_path=...), docx면 upload_docx_to_thread(docx_path=...)를 사용하세요.
+- title은 한국어 파일명(예: '○○공단_BEMS_제안서_초안.pdf')으로 지정하세요.
 
 ---
 
 예시 흐름:
 사용자: "이 RFP로 제안서 만들어줘" + .hwpx 파일 첨부
-김비서: ask_user_question (발주처) → ask_user_question (제출 기한) → ask_user_question (예산) → extract_rfp 호출 → notion_search·web_search·slack_search_history → "제안서 작성을 시작합니다. 약 25~30분 소요됩니다." → compose_hwpx_draft 호출 → upload_hwpx_to_thread 호출 → "제안서 초안이 완성되었습니다. 파일을 확인해 주세요." """
+김비서: ask_user_question (발주처) → ask_user_question (제출 기한) → ask_user_question (예산) → extract_rfp 호출 → notion_search·web_search·slack_search_history → "제안서 작성을 시작합니다. 약 25~30분 소요됩니다." → compose_hwpx_draft 호출 (format 생략 = pdf) → upload_pdf_to_thread 호출 → "제안서 초안이 완성되었습니다. 파일을 확인해 주세요." """
 
 _RFP_WRITER_SECTION = """## Korean RFP Writer 워크플로우 (인터랙티브 모드)
 

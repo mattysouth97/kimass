@@ -277,8 +277,11 @@ class TestHwpPathBranch:
 # ---------------------------------------------------------------------------
 
 class TestPdfPathBranch:
+    # Native PDF intake is tried first; these tests force it to return None
+    # (fallback) so the subprocess branch is exercised in isolation.
+    @patch("services.rfp_extract._extract_pdf_native", return_value=None)
     @patch("services.rfp_extract.subprocess.run")
-    def test_extract_rfp_pdf_path_calls_extract_pdf_script(self, mock_run, tmp_path):
+    def test_extract_rfp_pdf_path_calls_extract_pdf_script(self, mock_run, _mock_native, tmp_path):
         pdf = tmp_path / "rfp.pdf"
         pdf.write_bytes(b"%PDF-1.4 fake")
         mock_run.return_value = MagicMock(
@@ -294,8 +297,9 @@ class TestPdfPathBranch:
         call_argv = mock_run.call_args[0][0]
         assert any("extract_pdf.py" in arg for arg in call_argv)
 
+    @patch("services.rfp_extract._extract_pdf_native", return_value=None)
     @patch("services.rfp_extract.subprocess.run")
-    def test_extract_rfp_pdf_path_raises_on_subprocess_failure(self, mock_run, tmp_path):
+    def test_extract_rfp_pdf_path_raises_on_subprocess_failure(self, mock_run, _mock_native, tmp_path):
         pdf = tmp_path / "rfp.pdf"
         pdf.write_bytes(b"corrupt")
         mock_run.return_value = MagicMock(returncode=1, stdout="", stderr="extract_pdf crashed")
@@ -303,6 +307,94 @@ class TestPdfPathBranch:
             from services.rfp_extract import extract_rfp
             with pytest.raises(RuntimeError, match="PDF 추출 실패"):
                 extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+
+class TestNativePdfIntake:
+    """Revision 1 — Anthropic native PDF document-block intake."""
+
+    def _fake_client(self, text: str):
+        """Build a MagicMock Anthropic client whose messages.create returns *text*."""
+        block = MagicMock()
+        block.type = "text"
+        block.text = text
+        resp = MagicMock()
+        resp.content = [block]
+        client = MagicMock()
+        client.messages.create.return_value = resp
+        return client
+
+    def test_native_pdf_used_first_when_it_succeeds(self, tmp_path):
+        """When native extraction succeeds, the subprocess is never called."""
+        pdf = tmp_path / "rfp.pdf"
+        pdf.write_bytes(b"%PDF-1.7 realish")
+        client = self._fake_client("발주기관: 한국전력공사\n| 항목 | 배점 |\n|---|---|\n| 기술 | 80 |")
+
+        with patch("services.rfp_extract._validate_intake_path", return_value=pdf), \
+             patch("services.rfp_extract._get_client", return_value=client), \
+             patch("services.rfp_extract.subprocess.run") as mock_run:
+            from services.rfp_extract import extract_rfp
+            result = extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+        assert "한국전력공사" in result["full_text"]
+        assert "배점" in result["full_text"]  # markdown table preserved
+        mock_run.assert_not_called()  # subprocess fallback skipped
+
+    def test_native_pdf_falls_back_to_subprocess_on_api_error(self, tmp_path):
+        """An Anthropic API exception must trigger the subprocess fallback, not crash."""
+        pdf = tmp_path / "rfp.pdf"
+        pdf.write_bytes(b"%PDF-1.7 realish")
+        client = MagicMock()
+        client.messages.create.side_effect = RuntimeError("API down")
+
+        with patch("services.rfp_extract._validate_intake_path", return_value=pdf), \
+             patch("services.rfp_extract._get_client", return_value=client), \
+             patch("services.rfp_extract.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(
+                returncode=0, stdout='{"text": "fallback text 발주처"}', stderr="",
+            )
+            from services.rfp_extract import extract_rfp
+            result = extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+        assert "fallback text" in result["full_text"]
+        mock_run.assert_called_once()  # fell back to subprocess
+
+    def test_native_pdf_skipped_when_file_oversized(self, tmp_path):
+        """Files over the native cap go straight to the subprocess (no API call)."""
+        import services.rfp_extract as _rfp
+        pdf = tmp_path / "big.pdf"
+        pdf.write_bytes(b"%PDF-1.7 " + b"x" * 1024)
+
+        with patch("services.rfp_extract._validate_intake_path", return_value=pdf), \
+             patch.object(_rfp, "_NATIVE_PDF_MAX_BYTES", 100), \
+             patch("services.rfp_extract._get_client") as mock_get_client, \
+             patch("services.rfp_extract.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(
+                returncode=0, stdout='{"text": "subprocess path 발주처"}', stderr="",
+            )
+            from services.rfp_extract import extract_rfp
+            result = extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+        assert "subprocess path" in result["full_text"]
+        mock_get_client.assert_not_called()  # never built a client for an oversized file
+        mock_run.assert_called_once()
+
+    def test_native_pdf_empty_result_falls_back(self, tmp_path):
+        """An empty extraction result must fall back rather than return ''."""
+        pdf = tmp_path / "rfp.pdf"
+        pdf.write_bytes(b"%PDF-1.7 realish")
+        client = self._fake_client("   ")  # whitespace-only
+
+        with patch("services.rfp_extract._validate_intake_path", return_value=pdf), \
+             patch("services.rfp_extract._get_client", return_value=client), \
+             patch("services.rfp_extract.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(
+                returncode=0, stdout='{"text": "real fallback 발주처"}', stderr="",
+            )
+            from services.rfp_extract import extract_rfp
+            result = extract_rfp(source_kind="pdf_path", source_value=str(pdf))
+
+        assert "real fallback" in result["full_text"]
+        mock_run.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

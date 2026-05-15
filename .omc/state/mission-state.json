@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-05-13T04:00:18.051Z",
+  "updatedAt": "2026-05-14T18:56:17.203Z",
   "missions": [
     {
       "id": "session:4ea43a36-f27e-4fd6-a9ae-a047e46979e8:none",
@@ -808,6 +808,148 @@
           "agent": "general-purpose:a040329",
           "detail": "started general-purpose:a040329",
           "sourceKey": "session-start:a040329baf16442bb"
+        }
+      ]
+    },
+    {
+      "id": "session:f1044aae-54f3-450b-a3d4-9155943c83bb:none",
+      "source": "session",
+      "name": "none",
+      "objective": "Session mission",
+      "createdAt": "2026-05-13T16:10:27.651Z",
+      "updatedAt": "2026-05-14T18:56:17.203Z",
+      "status": "done",
+      "workerCount": 8,
+      "taskCounts": {
+        "total": 8,
+        "pending": 0,
+        "blocked": 0,
+        "inProgress": 0,
+        "completed": 8,
+        "failed": 0
+      },
+      "agents": [
+        {
+          "name": "ruflo-core:coder:a8ba3a6",
+          "role": "ruflo-core:coder",
+          "ownership": "a8ba3a6fa72fa70b0",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-13T16:31:36.377Z"
+        },
+        {
+          "name": "ruflo-core:coder:a4d7863",
+          "role": "ruflo-core:coder",
+          "ownership": "a4d786309831dad7b",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-13T16:17:53.662Z"
+        },
+        {
+          "name": "ruflo-core:coder:ac26951",
+          "role": "ruflo-core:coder",
+          "ownership": "ac2695103585e50cb",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-13T16:23:28.069Z"
+        },
+        {
+          "name": "ruflo-core:coder:a5ad154",
+          "role": "ruflo-core:coder",
+          "ownership": "a5ad15448f171d117",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-13T16:21:46.267Z"
+        },
+        {
+          "name": "ruflo-core:coder:ac7c230",
+          "role": "ruflo-core:coder",
+          "ownership": "ac7c230728cae7a0c",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-14T00:58:38.019Z"
+        },
+        {
+          "name": "ruflo-core:coder:adce852",
+          "role": "ruflo-core:coder",
+          "ownership": "adce852b79299a5e0",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-14T01:00:56.674Z"
+        },
+        {
+          "name": "ruflo-core:coder:ac50ec0",
+          "role": "ruflo-core:coder",
+          "ownership": "ac50ec03c1b84bfee",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-14T18:55:27.608Z"
+        },
+        {
+          "name": "ruflo-core:coder:a50686d",
+          "role": "ruflo-core:coder",
+          "ownership": "a50686dcf9087d9f4",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-14T18:56:17.203Z"
+        }
+      ],
+      "timeline": [
+        {
+          "id": "session-stop:adce852b79299a5e0:2026-05-14T01:00:56.674Z",
+          "at": "2026-05-14T01:00:56.674Z",
+          "kind": "completion",
+          "agent": "ruflo-core:coder:adce852",
+          "detail": "completed",
+          "sourceKey": "session-stop:adce852b79299a5e0"
+        },
+        {
+          "id": "session-start:ac50ec03c1b84bfee:2026-05-14T18:50:42.260Z",
+          "at": "2026-05-14T18:50:42.260Z",
+          "kind": "update",
+          "agent": "ruflo-core:coder:ac50ec0",
+          "detail": "started ruflo-core:coder:ac50ec0",
+          "sourceKey": "session-start:ac50ec03c1b84bfee"
+        },
+        {
+          "id": "session-start:a50686dcf9087d9f4:2026-05-14T18:51:10.018Z",
+          "at": "2026-05-14T18:51:10.018Z",
+          "kind": "update",
+          "agent": "ruflo-core:coder:a50686d",
+          "detail": "started ruflo-core:coder:a50686d",
+          "sourceKey": "session-start:a50686dcf9087d9f4"
+        },
+        {
+          "id": "session-stop:ac50ec03c1b84bfee:2026-05-14T18:55:27.608Z",
+          "at": "2026-05-14T18:55:27.608Z",
+          "kind": "completion",
+          "agent": "ruflo-core:coder:ac50ec0",
+          "detail": "completed",
+          "sourceKey": "session-stop:ac50ec03c1b84bfee"
+        },
+        {
+          "id": "session-stop:a50686dcf9087d9f4:2026-05-14T18:56:17.203Z",
+          "at": "2026-05-14T18:56:17.203Z",
+          "kind": "completion",
+          "agent": "ruflo-core:coder:a50686d",
+          "detail": "completed",
+          "sourceKey": "session-stop:a50686dcf9087d9f4"
         }
       ]
     }

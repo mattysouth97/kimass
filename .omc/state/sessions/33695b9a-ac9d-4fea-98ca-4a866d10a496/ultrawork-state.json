@@ -1,0 +1,12 @@
+{
+  "active": false,
+  "started_at": "2026-05-14T17:15:16.281Z",
+  "original_prompt": "/ultrawork  both",
+  "session_id": "33695b9a-ac9d-4fea-98ca-4a866d10a496",
+  "project_path": "c:\\Users\\Nam\\Slack-App_v2",
+  "reinforcement_count": 0,
+  "awaiting_confirmation": true,
+  "awaiting_confirmation_set_at": "2026-05-14T17:15:16.281Z",
+  "last_checked_at": "2026-05-14T17:41:01.161Z",
+  "deactivated_reason": "task_completion"
+}

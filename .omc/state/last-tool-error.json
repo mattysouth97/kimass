@@ -1,7 +1,7 @@
 {
   "tool_name": "Bash",
-  "tool_input_preview": "{\"command\":\"cd \\\"C:\\\\Users\\\\Nam\\\\Desktop\\\\Slack-App\\\" && git rm services/projects.py services/scheduler.py services/slack.py listeners/approvals.py scripts/setup_projects_db.py tests/services/test_pro...",
-  "error": "Exit code 1\nerror: the following files have local modifications:\n    listeners/approvals.py\n    services/projects.py\n    tests/listeners/test_approvals.py\n    tests/services/test_projects.py\n(use --cached to keep the file, or -f to force removal)",
-  "timestamp": "2026-05-13T04:00:57.883Z",
-  "retry_count": 4
+  "tool_input_preview": "{\"command\":\"cd \\\"c:/Users/Nam/Slack-App_v2\\\" && PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe -c \\\"\\nimport notion_client\\nprint('notion-client version:', notion_client.__version__)\\nfrom notion_cli...",
+  "error": "Exit code 1\nTraceback (most recent call last):\r\n  File \"<string>\", line 3, in <module>\r\nAttributeError: module 'notion_client' has no attribute '__version__'",
+  "timestamp": "2026-05-14T19:48:49.568Z",
+  "retry_count": 2
 }

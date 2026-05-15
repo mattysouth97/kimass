@@ -1,0 +1,4 @@
+{"t":0,"agent":"ac50ec0","agent_type":"ruflo-core:coder","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"a50686d","agent_type":"ruflo-core:coder","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ac50ec0","agent_type":"ruflo-core:coder","event":"agent_stop","success":true,"duration_ms":285348}
+{"t":0,"agent":"a50686d","agent_type":"ruflo-core:coder","event":"agent_stop","success":true,"duration_ms":307185}

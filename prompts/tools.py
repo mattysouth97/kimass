@@ -297,19 +297,31 @@ _RFP_TOOLS = [
     },
     {
         "name": "compose_hwpx_draft",
-        "description": "extract_rfp로 추출한 구조화된 RFP 정보를 바탕으로 한국어 제안서 초안을 작성하고 HWPX 파일로 저장합니다. "
-                       "내부적으로 9단계 파이프라인(시장조사 → 초안 작성 → HWPX 편집 등)을 실행하며, "
-                       "완료되면 HWPX 파일 경로를 반환합니다. "
+        "description": "extract_rfp로 추출한 구조화된 RFP 정보를 바탕으로 한국어 제안서 초안을 작성하고 파일로 저장합니다. "
+                       "내부적으로 9단계 파이프라인(시장조사 → 초안 작성 → 문서 변환 등)을 실행하며, "
+                       "완료되면 출력 파일 경로를 반환합니다. "
                        "주의: 반드시 extract_rfp를 먼저 호출한 뒤 그 결과를 intake에 전달해야 합니다. "
                        "KIMBISEO_COMPANY_DECK_PATH 환경변수가 설정되지 않은 경우 파이프라인이 중단되며 "
                        "ask_user_question으로 사용자에게 회사 소개서 파일 경로를 요청합니다. "
-                       "파이프라인은 약 25~30분 소요됩니다 — 사용자에게 미리 대기 시간을 안내하세요.",
+                       "파이프라인은 약 25~30분 소요됩니다 — 사용자에게 미리 대기 시간을 안내하세요. "
+                       "format으로 출력 형식(pdf/docx/hwpx/hwp)을 지정할 수 있습니다. "
+                       "기본값은 pdf이며, 사용자가 형식을 명시하지 않으면 pdf로 두세요. "
+                       "사용자가 'PDF로'/'워드로'/'한글로' 등을 명시한 경우에만 해당 형식을 전달하세요.",
         "input_schema": {
             "type": "object",
             "properties": {
                 "intake": {
                     "type": "object",
                     "description": "extract_rfp 반환값. 사업명, 발주기관, 예산, 요구사항 등이 포함된 구조화된 dict.",
+                },
+                "format": {
+                    "type": "string",
+                    "enum": ["pdf", "docx", "hwpx", "hwp"],
+                    "description": "출력 형식. 기본값 pdf (다운로드 가능한 PDF 파일). "
+                                   "docx는 Microsoft Word; hwpx/hwp는 한글 문서. "
+                                   "사용자가 형식을 명시하지 않으면 pdf로 두세요. "
+                                   "'PDF로'/'워드로'/'한글로' 등을 명시한 경우에만 해당 형식을 지정하세요.",
+                    "default": "pdf",
                 },
             },
             "required": ["intake"],
@@ -334,6 +346,48 @@ _RFP_TOOLS = [
                 },
             },
             "required": ["hwpx_path"],
+        },
+    },
+    {
+        "name": "upload_docx_to_thread",
+        "description": "완성된 DOCX(Microsoft Word) 제안서 파일을 현재 Slack 대화 스레드에 업로드합니다. "
+                       "compose_hwpx_draft를 format='docx'로 호출한 뒤 반환된 경로를 docx_path에 전달하세요. "
+                       "Slack 클라이언트·채널 ID·스레드 타임스탬프는 봇이 자동으로 주입합니다 — Claude는 docx_path만 지정하면 됩니다. "
+                       "title을 지정하면 Slack에 표시되는 파일명으로 사용됩니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "docx_path": {
+                    "type": "string",
+                    "description": "업로드할 DOCX 파일의 로컬 경로.",
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Slack에 표시할 한국어 파일명 (선택). 예: '○○공단_제안서_초안.docx'.",
+                },
+            },
+            "required": ["docx_path"],
+        },
+    },
+    {
+        "name": "upload_pdf_to_thread",
+        "description": "완성된 PDF 제안서 파일을 현재 Slack 대화 스레드에 업로드합니다. "
+                       "compose_hwpx_draft를 format='pdf'로 호출한 뒤 반환된 경로를 pdf_path에 전달하세요. "
+                       "Slack 클라이언트·채널 ID·스레드 타임스탬프는 봇이 자동으로 주입합니다 — Claude는 pdf_path만 지정하면 됩니다. "
+                       "title을 지정하면 Slack에 표시되는 파일명으로 사용됩니다.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "pdf_path": {
+                    "type": "string",
+                    "description": "업로드할 PDF 파일의 로컬 경로.",
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Slack에 표시할 한국어 파일명 (선택). 예: '○○공단_제안서_초안.pdf'.",
+                },
+            },
+            "required": ["pdf_path"],
         },
     },
     {
@@ -378,4 +432,37 @@ if _rfp_autonomous and _rfp_writer:
         "두 모드 중 하나만 선택하세요."
     )
 
-NOTION_TOOLS = _LEGACY_TOOLS + (_RFP_TOOLS if (_rfp_autonomous or _rfp_writer) else [])
+# Project-memory retrieval — always exposed (not gated by RFP mode) so the
+# planning agent can pull past 발주처/사업 context on every turn, not only
+# during RFP drafts. Defined here rather than in _LEGACY_TOOLS to keep this
+# new addition reviewable as a focused diff.
+_NOTION_QUERY_PROJECTS_TOOL = {
+    "name": "notion_query_projects",
+    "description": (
+        "프로젝트 KB(Notion 데이터베이스)에서 과거 수행 프로젝트를 검색합니다. "
+        "새 RFP를 시작하기 전 동일 발주처·유사 사업 사례를 확인하거나, "
+        "사용자가 '이전에 한 X 프로젝트 찾아줘'라고 요청할 때 사용하세요. "
+        "filter_text는 제목과 한 줄 설명 양쪽에 매칭됩니다."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "filter_text": {
+                "type": "string",
+                "description": "검색어 (예: '한국해양교통안전공단', '블록체인', 'EMS').",
+            },
+            "limit": {
+                "type": "integer",
+                "description": "반환 최대 결과 수 (기본 5).",
+                "default": 5,
+            },
+        },
+        "required": ["filter_text"],
+    },
+}
+
+NOTION_TOOLS = (
+    _LEGACY_TOOLS
+    + [_NOTION_QUERY_PROJECTS_TOOL]
+    + (_RFP_TOOLS if (_rfp_autonomous or _rfp_writer) else [])
+)

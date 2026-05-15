@@ -293,13 +293,30 @@ class TestComposeHwpDraftAppendsNotionBackupUrl:
 
     def test_notion_backup_url_key_present_when_env_unset(self, monkeypatch, tmp_path):
         monkeypatch.delenv("KIMBISEO_DRAFTS_PARENT_PAGE_ID", raising=False)
+        monkeypatch.delenv("KIMBISEO_ENABLE_NOTION_KB_BACKUP", raising=False)
         result = self._run_compose(monkeypatch, tmp_path, notion_url=None)
         assert "notion_backup_url" in result
         assert result["notion_backup_url"] is None
 
     def test_notion_backup_url_key_present_when_env_set(self, monkeypatch, tmp_path):
+        # Notion KB backup is opt-in — both parent page ID AND the explicit
+        # enable flag are required. Mirrors what users will set in production
+        # if they actually want a Notion archive page alongside the file.
         monkeypatch.setenv("KIMBISEO_DRAFTS_PARENT_PAGE_ID", "parent-123")
+        monkeypatch.setenv("KIMBISEO_ENABLE_NOTION_KB_BACKUP", "1")
         expected_url = "https://notion.so/draft-abc"
         result = self._run_compose(monkeypatch, tmp_path, notion_url=expected_url)
         assert "notion_backup_url" in result
         assert result["notion_backup_url"] == expected_url
+
+    def test_notion_backup_skipped_when_flag_unset_even_with_parent_page(self, monkeypatch, tmp_path):
+        """Default behavior: deliverable is the file, no Notion side-effect.
+
+        Even with KIMBISEO_DRAFTS_PARENT_PAGE_ID set (legacy install state),
+        backup is skipped unless KIMBISEO_ENABLE_NOTION_KB_BACKUP=1. This is
+        the fix for the surprise-Notion-page bug.
+        """
+        monkeypatch.setenv("KIMBISEO_DRAFTS_PARENT_PAGE_ID", "parent-123")
+        monkeypatch.delenv("KIMBISEO_ENABLE_NOTION_KB_BACKUP", raising=False)
+        result = self._run_compose(monkeypatch, tmp_path, notion_url="https://notion.so/should-not-be-used")
+        assert result["notion_backup_url"] is None

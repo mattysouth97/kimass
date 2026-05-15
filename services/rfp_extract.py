@@ -5,7 +5,9 @@ Accepts a path to a .hwp/.hwpx file or a raw Korean text string.
 Extracts full text, splits into sections, and detects common RFP fields.
 """
 
+import base64
 import json
+import logging
 import os
 import re
 import subprocess
@@ -16,7 +18,89 @@ from typing import Literal
 
 from services import hwpx_runner
 
+_log = logging.getLogger("kimbiseo.rfp_extract")
+
 _ALLOWED_INTAKE_PREFIX = Path(tempfile.gettempdir()).resolve()
+
+# Native PDF intake via Anthropic document blocks. The Messages API accepts
+# PDFs up to 32MB base64-encoded / 100 pages; base64 inflates ~33%, so we cap
+# the raw file at 20MB and fall back to the pypdfium2 subprocess above that.
+_NATIVE_PDF_MAX_BYTES = 20 * 1024 * 1024
+_NATIVE_PDF_MODEL = "claude-sonnet-4-5"
+
+_anthropic_client = None
+
+
+def _get_client():
+    """Lazy Anthropic client singleton. Patchable in tests."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        from anthropic import Anthropic
+
+        _anthropic_client = Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    return _anthropic_client
+
+
+def _extract_pdf_native(path: Path) -> "str | None":
+    """Extract PDF text via Anthropic's native document support.
+
+    Sends the PDF as a base64 ``document`` content block so Claude reads it
+    visually — tables become markdown, charts and scanned pages are
+    understood, layout is preserved. This is the primary PDF intake path.
+
+    Returns the extracted text on success, or ``None`` on ANY failure
+    (oversized file, missing API key, API error, empty result) so the caller
+    falls back to the pypdfium2 subprocess. Never raises.
+    """
+    try:
+        size = path.stat().st_size
+        if size > _NATIVE_PDF_MAX_BYTES:
+            _log.info(
+                "PDF %.1fMB exceeds native-intake cap (%dMB) — using subprocess fallback",
+                size / (1024 ** 2), _NATIVE_PDF_MAX_BYTES // (1024 ** 2),
+            )
+            return None
+        b64 = base64.standard_b64encode(path.read_bytes()).decode("ascii")
+        resp = _get_client().messages.create(
+            model=_NATIVE_PDF_MODEL,
+            max_tokens=16384,
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "document",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "application/pdf",
+                                "data": b64,
+                            },
+                        },
+                        {
+                            "type": "text",
+                            "text": (
+                                "이 PDF 문서의 모든 텍스트를 페이지 순서대로 추출하세요. "
+                                "표는 마크다운 표 형식으로 변환하고, 제목·항목 구조를 유지하세요. "
+                                "설명이나 요약 없이 추출된 본문만 출력하세요."
+                            ),
+                        },
+                    ],
+                }
+            ],
+        )
+        parts = [b.text for b in resp.content if getattr(b, "type", None) == "text"]
+        text = "".join(parts).strip()
+        if not text:
+            _log.warning("Native PDF extraction returned empty text — falling back")
+            return None
+        _log.info("Native PDF extraction OK: %d chars", len(text))
+        return text
+    except Exception as exc:  # noqa: BLE001
+        _log.warning(
+            "Native PDF extraction failed (%s) — falling back to subprocess: %s",
+            type(exc).__name__, exc,
+        )
+        return None
 
 
 def _validate_intake_path(path_str: str) -> Path:
@@ -101,19 +185,35 @@ def extract_rfp(
         full_text = hwpx_runner.text_extract(path, format="plain")
     elif source_kind == "pdf_path":
         path = _validate_intake_path(str(source_value))
-        result = subprocess.run(
-            [
-                sys.executable,
-                str(PROPOSE_SCRIPTS_DIR / "extract_pdf.py"),
-                str(path),
-            ],
-            capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=120,
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"PDF 추출 실패: {result.stderr[:200]}")
-        parsed = json.loads(result.stdout)
-        full_text = parsed.get("text", "")
+        # Primary: Anthropic native PDF intake — Claude reads the document
+        # visually (tables → markdown, charts/scanned pages understood).
+        # Fallback: pypdfium2 subprocess — text-layer only, but no API cost
+        # and handles PDFs over the API's size/page limits.
+        full_text = _extract_pdf_native(path)
+        if full_text is None:
+            # Force the subprocess interpreter to emit UTF-8 on stdout. Without
+            # this, Korean Windows installs default to CP949 for sys.stdout in
+            # spawned children, and any halfwidth CJK punctuation in the PDF
+            # (e.g. U+FF62 「) crashes the script with UnicodeEncodeError before
+            # the JSON payload ever reaches us.
+            child_env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(PROPOSE_SCRIPTS_DIR / "extract_pdf.py"),
+                    str(path),
+                ],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=120,
+                env=child_env,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(f"PDF 추출 실패: {result.stderr[:200]}")
+            parsed = json.loads(result.stdout)
+            # extract_pdf.py returns text_by_page (list[str]); join into one body.
+            # Keep a "text" key fallback for older script versions that returned
+            # a flat string.
+            full_text = parsed.get("text") or "\n\n".join(parsed.get("text_by_page", []))
     elif source_kind == "hwp_path":
         path = _validate_intake_path(str(source_value))
         full_text = _run_extract_hwp(str(path))
@@ -155,12 +255,16 @@ def _run_extract_hwp(hwp_path: "str | Path") -> "str | None":
         str(hwp_path),
         str(out_json),
     ]
+    # Same CP949-stdout pitfall as the PDF subprocess — see the env-var note
+    # at the pdf_path branch. extract_hwp.py writes JSON to a file, but any
+    # Korean diagnostic on stderr would still crash without UTF-8 forcing.
     result = subprocess.run(
         argv,
         capture_output=True,
         encoding="utf-8",
         errors="replace",
         timeout=60,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
     )
     if result.returncode == 2:
         return None  # manual-paste fallback sentinel

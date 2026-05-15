@@ -1,0 +1,362 @@
+"""listeners/approvals.py 유닛 테스트."""
+
+import logging
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+
+# ---------------------------------------------------------------------------
+# 헬퍼: register_approvals 핸들러를 캡처하는 fake app
+# ---------------------------------------------------------------------------
+
+def _make_mock_app():
+    """fake app.action 데코레이터로 핸들러를 registered dict에 수집합니다."""
+    registered: dict = {}
+
+    def fake_action(action_id):
+        def deco(fn):
+            registered[action_id] = fn
+            return fn
+        return deco
+
+    mock_app = MagicMock()
+    mock_app.action = fake_action
+    return mock_app, registered
+
+
+def _make_body(approval_id: str) -> dict:
+    """최소한의 Bolt action body를 구성합니다."""
+    return {
+        "actions": [{"value": approval_id}],
+        "channel": {"id": "C123"},
+        "message": {"ts": "111.222", "thread_ts": "111.222"},
+    }
+
+
+def _make_mock_client():
+    return MagicMock()
+
+
+def _make_mock_logger():
+    return MagicMock(spec=logging.Logger)
+
+
+# ---------------------------------------------------------------------------
+# 모듈 import — _PENDING을 각 테스트 전에 초기화
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def clear_pending():
+    """각 테스트 전후로 _PENDING을 비웁니다."""
+    import listeners.approvals as approvals_mod
+    approvals_mod._PENDING.clear()
+    yield
+    approvals_mod._PENDING.clear()
+
+
+# ---------------------------------------------------------------------------
+# register_pending 테스트
+# ---------------------------------------------------------------------------
+
+class TestRegisterPending:
+    def test_stores_operation(self):
+        from listeners.approvals import register_pending, _PENDING
+        op = {"kind": "create_project", "args": {"intake": {}},
+              "thread_ts": "ts1", "channel_id": "C1"}
+        register_pending("aid-1", op)
+        assert _PENDING["aid-1"] is op
+
+    def test_second_call_overwrites(self):
+        from listeners.approvals import register_pending, _PENDING
+        op1 = {"kind": "create_project", "args": {}, "thread_ts": "ts1", "channel_id": "C1"}
+        op2 = {"kind": "update_status", "args": {}, "thread_ts": "ts2", "channel_id": "C2"}
+        register_pending("aid-dup", op1)
+        register_pending("aid-dup", op2)
+        assert _PENDING["aid-dup"] is op2
+
+
+# ---------------------------------------------------------------------------
+# build_approval_blocks 테스트
+# ---------------------------------------------------------------------------
+
+class TestBuildApprovalBlocks:
+    def setup_method(self):
+        from listeners.approvals import build_approval_blocks
+        self.blocks = build_approval_blocks("test-id-99", "테스트 요약입니다.")
+
+    def test_returns_two_blocks(self):
+        assert len(self.blocks) == 2
+
+    def test_section_has_summary(self):
+        section = self.blocks[0]
+        assert section["type"] == "section"
+        assert "테스트 요약입니다." in section["text"]["text"]
+
+    def test_actions_block_has_three_buttons(self):
+        actions = self.blocks[1]
+        assert actions["type"] == "actions"
+        assert len(actions["elements"]) == 3
+
+    def test_action_ids(self):
+        elements = self.blocks[1]["elements"]
+        ids = [e["action_id"] for e in elements]
+        assert "kb_approve" in ids
+        assert "kb_edit" in ids
+        assert "kb_skip" in ids
+
+    def test_approval_id_in_each_button_value(self):
+        elements = self.blocks[1]["elements"]
+        for elem in elements:
+            assert elem["value"] == "test-id-99"
+
+    def test_approve_button_is_primary(self):
+        elements = self.blocks[1]["elements"]
+        approve = next(e for e in elements if e["action_id"] == "kb_approve")
+        assert approve.get("style") == "primary"
+
+    def test_other_buttons_have_no_primary_style(self):
+        elements = self.blocks[1]["elements"]
+        for elem in elements:
+            if elem["action_id"] != "kb_approve":
+                assert elem.get("style") != "primary"
+
+
+# ---------------------------------------------------------------------------
+# kb_approve 핸들러 테스트
+# ---------------------------------------------------------------------------
+
+class TestKbApprove:
+    def _setup(self):
+        mock_app, registered = _make_mock_app()
+        with patch("listeners.approvals.projects") as mock_projects:
+            from listeners.approvals import register_approvals
+            register_approvals(mock_app)
+        # 핸들러가 등록된 후 projects mock은 모듈 수준에서 교체해야 함
+        return registered
+
+    def test_create_project_calls_service_and_posts_success(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects") as mock_projects:
+            mod.register_approvals(mock_app)
+            intake = {"project_name": "테스트 프로젝트"}
+            mod.register_pending("aid-cp", {
+                "kind": "create_project",
+                "args": {"intake": intake},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            ack = MagicMock()
+            body = _make_body("aid-cp")
+            registered["kb_approve"](ack=ack, body=body, client=client, logger=_make_mock_logger())
+
+        ack.assert_called_once()
+        mock_projects.create_project_page.assert_called_once_with(intake)
+        client.chat_postMessage.assert_called_once()
+        call_kwargs = client.chat_postMessage.call_args[1]
+        assert "✅" in call_kwargs["text"]
+        assert "aid-cp" not in mod._PENDING
+
+    def test_update_status_calls_service_with_correct_args(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects") as mock_projects:
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-us", {
+                "kind": "update_status",
+                "args": {"page_id": "page-xyz", "status": "✅ 완료"},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            registered["kb_approve"](ack=MagicMock(), body=_make_body("aid-us"),
+                                     client=client, logger=_make_mock_logger())
+
+        mock_projects.update_project_status.assert_called_once_with("page-xyz", "✅ 완료")
+
+    def test_unknown_approval_id_posts_expired_message(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            client = _make_mock_client()
+            body = _make_body("nonexistent-id")
+            registered["kb_approve"](ack=MagicMock(), body=body,
+                                     client=client, logger=_make_mock_logger())
+
+        client.chat_postMessage.assert_called_once()
+        call_kwargs = client.chat_postMessage.call_args[1]
+        assert "이미 처리되었거나 만료된" in call_kwargs["text"]
+
+    def test_approval_id_removed_after_approve(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-rm", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            registered["kb_approve"](ack=MagicMock(), body=_make_body("aid-rm"),
+                                     client=_make_mock_client(), logger=_make_mock_logger())
+
+        assert "aid-rm" not in mod._PENDING
+
+    def test_projects_exception_is_swallowed_and_error_posted(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects") as mock_projects:
+            mock_projects.create_project_page.side_effect = RuntimeError("Notion 장애")
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-err", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            logger = _make_mock_logger()
+            # 예외가 핸들러 밖으로 나오지 않아야 합니다
+            registered["kb_approve"](ack=MagicMock(), body=_make_body("aid-err"),
+                                     client=client, logger=logger)
+
+        logger.exception.assert_called()
+        client.chat_postMessage.assert_called()
+
+
+# ---------------------------------------------------------------------------
+# kb_edit 핸들러 테스트
+# ---------------------------------------------------------------------------
+
+class TestKbEdit:
+    def test_keeps_pending_op_and_sets_edit_pending(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-ed", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            registered["kb_edit"](ack=MagicMock(), body=_make_body("aid-ed"),
+                                  client=_make_mock_client(), logger=_make_mock_logger())
+
+        assert "aid-ed" in mod._PENDING
+        assert mod._PENDING["aid-ed"]["edit_pending"] is True
+
+    def test_posts_edit_prompt_message(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-ed2", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            registered["kb_edit"](ack=MagicMock(), body=_make_body("aid-ed2"),
+                                  client=client, logger=_make_mock_logger())
+
+        client.chat_postMessage.assert_called_once()
+        call_kwargs = client.chat_postMessage.call_args[1]
+        assert "무엇을 수정할까요" in call_kwargs["text"]
+
+    def test_edit_exception_is_swallowed(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-ed3", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            client.chat_postMessage.side_effect = RuntimeError("Slack 오류")
+            logger = _make_mock_logger()
+            # 예외가 핸들러 밖으로 나오지 않아야 합니다
+            registered["kb_edit"](ack=MagicMock(), body=_make_body("aid-ed3"),
+                                  client=client, logger=logger)
+
+        logger.exception.assert_called()
+
+
+# ---------------------------------------------------------------------------
+# kb_skip 핸들러 테스트
+# ---------------------------------------------------------------------------
+
+class TestKbSkip:
+    def test_removes_from_pending(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-sk", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            registered["kb_skip"](ack=MagicMock(), body=_make_body("aid-sk"),
+                                  client=_make_mock_client(), logger=_make_mock_logger())
+
+        assert "aid-sk" not in mod._PENDING
+
+    def test_posts_skip_message(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-sk2", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            registered["kb_skip"](ack=MagicMock(), body=_make_body("aid-sk2"),
+                                  client=client, logger=_make_mock_logger())
+
+        client.chat_postMessage.assert_called_once()
+        call_kwargs = client.chat_postMessage.call_args[1]
+        assert "건너뛰었습니다" in call_kwargs["text"]
+        assert "Notion에 저장하지 않았습니다" in call_kwargs["text"]
+
+    def test_skip_exception_is_swallowed(self):
+        import listeners.approvals as mod
+        mock_app, registered = _make_mock_app()
+
+        with patch.object(mod, "projects"):
+            mod.register_approvals(mock_app)
+            mod.register_pending("aid-sk3", {
+                "kind": "create_project",
+                "args": {"intake": {}},
+                "thread_ts": "111.222",
+                "channel_id": "C123",
+            })
+            client = _make_mock_client()
+            client.chat_postMessage.side_effect = RuntimeError("Slack 오류")
+            logger = _make_mock_logger()
+            registered["kb_skip"](ack=MagicMock(), body=_make_body("aid-sk3"),
+                                  client=client, logger=logger)
+
+        logger.exception.assert_called()

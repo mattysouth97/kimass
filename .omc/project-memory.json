@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "lastScanned": 1778581078485,
-  "projectRoot": "c:\\Users\\Nam\\Desktop\\Slack-App",
+  "lastScanned": 1778778863560,
+  "projectRoot": "c:\\Users\\Nam\\Slack-App_v2",
   "techStack": {
     "languages": [
       {
@@ -19,7 +19,7 @@
   },
   "build": {
     "buildCommand": null,
-    "testCommand": "cd \"C:\\Users\\Nam\\Desktop\\Slack-App\" && .venv/Scripts/python.exe -m pytest -q 2>&1 | tail -20",
+    "testCommand": "cd \"c:/Users/Nam/Slack-App_v2\" && .venv/Scripts/python.exe -m pytest tests/services/test_projects.py tests/services/test_scheduler.py tests/listeners/test_approvals.py -q 2>&1 | tail -6; echo \"=== FULL SUITE ===\"; .venv/Scripts/python.exe -m pytest -q 2>&1 | tail -6",
     "lintCommand": null,
     "devCommand": null,
     "scripts": {}
@@ -45,15 +45,18 @@
     "docs": {
       "path": "docs",
       "purpose": "Documentation",
-      "fileCount": 0,
-      "lastAccessed": 1778581078424,
-      "keyFiles": []
+      "fileCount": 2,
+      "lastAccessed": 1778778863531,
+      "keyFiles": [
+        "proposal_quality_upgrade.md",
+        "rfp_hwp_runbook.md"
+      ]
     },
     "listeners": {
       "path": "listeners",
       "purpose": null,
       "fileCount": 2,
-      "lastAccessed": 1778581078425,
+      "lastAccessed": 1778778863532,
       "keyFiles": [
         "assistant.py",
         "__init__.py"
@@ -62,9 +65,10 @@
     "prompts": {
       "path": "prompts",
       "purpose": null,
-      "fileCount": 3,
-      "lastAccessed": 1778581078426,
+      "fileCount": 4,
+      "lastAccessed": 1778778863532,
       "keyFiles": [
+        "korean_rfp_methodology.md",
         "system_kr.py",
         "tools.py",
         "__init__.py"
@@ -73,51 +77,84 @@
     "scripts": {
       "path": "scripts",
       "purpose": "Build/utility scripts",
-      "fileCount": 4,
-      "lastAccessed": 1778581078427,
+      "fileCount": 7,
+      "lastAccessed": 1778778863533,
       "keyFiles": [
         "diag_g2b.py",
         "diag_read_page.py",
         "probe_g2b.py",
-        "probe_g2b_filter.py"
+        "probe_g2b_filter.py",
+        "queue_status.py"
       ]
     },
     "services": {
       "path": "services",
       "purpose": "Business logic services",
-      "fileCount": 4,
-      "lastAccessed": 1778581078428,
+      "fileCount": 25,
+      "lastAccessed": 1778778863534,
       "keyFiles": [
         "agent.py",
-        "g2b.py",
-        "notion.py",
-        "__init__.py"
+        "agent_router.py",
+        "claude_code_delegate.py",
+        "docx_writer.py",
+        "figma.py"
       ]
+    },
+    "skills": {
+      "path": "skills",
+      "purpose": null,
+      "fileCount": 0,
+      "lastAccessed": 1778778863535,
+      "keyFiles": []
     },
     "tests": {
       "path": "tests",
       "purpose": "Test files",
-      "fileCount": 2,
-      "lastAccessed": 1778581078429,
+      "fileCount": 6,
+      "lastAccessed": 1778778863535,
       "keyFiles": [
+        "conftest.py",
+        "test_app_slash_command.py",
+        "test_design_agent_profile.py",
         "test_tools.py",
-        "__init__.py"
+        "test_worker.py"
+      ]
+    },
+    "wireframes": {
+      "path": "wireframes",
+      "purpose": null,
+      "fileCount": 1,
+      "lastAccessed": 1778778863536,
+      "keyFiles": [
+        "ems-dashboard.html"
       ]
     },
     "__pycache__": {
       "path": "__pycache__",
       "purpose": null,
-      "fileCount": 1,
-      "lastAccessed": 1778581078430,
+      "fileCount": 2,
+      "lastAccessed": 1778778863536,
       "keyFiles": [
-        "app.cpython-311.pyc"
+        "app.cpython-311.pyc",
+        "worker.cpython-311.pyc"
+      ]
+    },
+    "tests\\scripts": {
+      "path": "tests\\scripts",
+      "purpose": "Build/utility scripts",
+      "fileCount": 3,
+      "lastAccessed": 1778778863538,
+      "keyFiles": [
+        "test_queue_status.py",
+        "test_setup_projects_db.py",
+        "__init__.py"
       ]
     },
     "tests\\services": {
       "path": "tests\\services",
       "purpose": "Business logic services",
-      "fileCount": 9,
-      "lastAccessed": 1778581078434,
+      "fileCount": 34,
+      "lastAccessed": 1778778863539,
       "keyFiles": [
         "test_agent_basic.py",
         "test_agent_dispatch.py",
@@ -127,285 +164,303 @@
   },
   "hotPaths": [
     {
-      "path": "services\\notion.py",
-      "accessCount": 64,
-      "lastAccessed": 1778644946987,
+      "path": "services\\propose_pipeline.py",
+      "accessCount": 18,
+      "lastAccessed": 1778783663111,
+      "type": "file"
+    },
+    {
+      "path": "services\\proposal_finalize.py",
+      "accessCount": 11,
+      "lastAccessed": 1778783268276,
       "type": "file"
     },
     {
       "path": "services\\agent.py",
-      "accessCount": 27,
-      "lastAccessed": 1778645014940,
+      "accessCount": 9,
+      "lastAccessed": 1778783327385,
+      "type": "directory"
+    },
+    {
+      "path": "tests\\services\\test_proposal_finalize.py",
+      "accessCount": 8,
+      "lastAccessed": 1778783284175,
       "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_propose_pipeline.py",
+      "accessCount": 7,
+      "lastAccessed": 1778783313007,
+      "type": "directory"
+    },
+    {
+      "path": "",
+      "accessCount": 7,
+      "lastAccessed": 1778784652539,
+      "type": "directory"
     },
     {
       "path": "services\\projects.py",
-      "accessCount": 26,
-      "lastAccessed": 1778644544437,
+      "accessCount": 6,
+      "lastAccessed": 1778785136042,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_notion_extensions.py",
-      "accessCount": 22,
-      "lastAccessed": 1778645092617,
+      "path": "CLAUDE.md",
+      "accessCount": 3,
+      "lastAccessed": 1778778987701,
       "type": "file"
     },
     {
       "path": "prompts\\tools.py",
-      "accessCount": 15,
-      "lastAccessed": 1778644979403,
+      "accessCount": 3,
+      "lastAccessed": 1778783274463,
       "type": "file"
     },
     {
-      "path": "prompts\\system_kr.py",
-      "accessCount": 15,
-      "lastAccessed": 1778645003333,
+      "path": "skills\\propose\\references\\draft-prompt.md",
+      "accessCount": 2,
+      "lastAccessed": 1778780600534,
       "type": "file"
     },
     {
-      "path": "app.py",
-      "accessCount": 15,
-      "lastAccessed": 1778645028692,
+      "path": "services\\rfp_extract.py",
+      "accessCount": 2,
+      "lastAccessed": 1778783268912,
+      "type": "file"
+    },
+    {
+      "path": "services\\hwpx_runner.py",
+      "accessCount": 2,
+      "lastAccessed": 1778783269558,
+      "type": "file"
+    },
+    {
+      "path": "services\\run_context.py",
+      "accessCount": 2,
+      "lastAccessed": 1778783280492,
+      "type": "file"
+    },
+    {
+      "path": "services\\docx_writer.py",
+      "accessCount": 2,
+      "lastAccessed": 1778783280723,
+      "type": "file"
+    },
+    {
+      "path": "services\\pdf_writer.py",
+      "accessCount": 2,
+      "lastAccessed": 1778783280791,
+      "type": "file"
+    },
+    {
+      "path": "services",
+      "accessCount": 2,
+      "lastAccessed": 1778783294450,
+      "type": "directory"
+    },
+    {
+      "path": "services\\slack_upload.py",
+      "accessCount": 2,
+      "lastAccessed": 1778783664386,
       "type": "file"
     },
     {
       "path": "listeners\\assistant.py",
-      "accessCount": 12,
-      "lastAccessed": 1778645051542,
+      "accessCount": 2,
+      "lastAccessed": 1778784673256,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_projects.py",
-      "accessCount": 11,
-      "lastAccessed": 1778644125972,
+      "path": "services\\notion.py",
+      "accessCount": 2,
+      "lastAccessed": 1778788289879,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_notion_read.py",
-      "accessCount": 9,
-      "lastAccessed": 1778493913415,
+      "path": "docs\\proposal_quality_upgrade.md",
+      "accessCount": 1,
+      "lastAccessed": 1778779304232,
       "type": "file"
     },
     {
-      "path": "",
-      "accessCount": 9,
-      "lastAccessed": 1778638744726,
+      "path": "skills\\propose",
+      "accessCount": 1,
+      "lastAccessed": 1778779305407,
       "type": "directory"
     },
     {
-      "path": "requirements.txt",
-      "accessCount": 9,
-      "lastAccessed": 1778645065665,
+      "path": "skills\\propose\\references\\outline-prompt.md",
+      "accessCount": 1,
+      "lastAccessed": 1778779320235,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_agent_basic.py",
-      "accessCount": 8,
-      "lastAccessed": 1778490126977,
+      "path": "skills\\propose\\references\\rfp-extractor-prompt.md",
+      "accessCount": 1,
+      "lastAccessed": 1778779320989,
       "type": "file"
     },
     {
-      "path": ".env.example",
-      "accessCount": 8,
-      "lastAccessed": 1778645062406,
+      "path": "skills\\propose\\scripts\\citation_lint.py",
+      "accessCount": 1,
+      "lastAccessed": 1778779321138,
       "type": "file"
     },
     {
-      "path": "tests\\test_tools.py",
-      "accessCount": 8,
-      "lastAccessed": 1778645069004,
+      "path": "skills\\hwpx-core",
+      "accessCount": 1,
+      "lastAccessed": 1778779328510,
+      "type": "directory"
+    },
+    {
+      "path": "skills\\hwpx-core\\SKILL.md",
+      "accessCount": 1,
+      "lastAccessed": 1778779333785,
       "type": "file"
     },
     {
-      "path": "tests\\conftest.py",
-      "accessCount": 7,
-      "lastAccessed": 1778645095660,
+      "path": "skills\\hwpx-core\\scripts\\image_embedder.py",
+      "accessCount": 1,
+      "lastAccessed": 1778779334047,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_agent_loop.py",
-      "accessCount": 6,
-      "lastAccessed": 1778490156689,
+      "path": "skills\\propose\\scripts\\export_docx.py",
+      "accessCount": 1,
+      "lastAccessed": 1778779347929,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_notion_create.py",
-      "accessCount": 5,
-      "lastAccessed": 1778487973688,
+      "path": "context.md",
+      "accessCount": 1,
+      "lastAccessed": 1778783158811,
       "type": "file"
     },
     {
-      "path": "services\\g2b.py",
-      "accessCount": 5,
-      "lastAccessed": 1778644570958,
+      "path": "services\\agent_router.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783249978,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_notion_append.py",
-      "accessCount": 4,
-      "lastAccessed": 1778487974091,
+      "path": "prompts\\system_kr.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783250625,
       "type": "file"
     },
     {
-      "path": "docs\\superpowers\\specs\\2026-05-13-kimbiseo-kb-capture-design.md",
-      "accessCount": 4,
-      "lastAccessed": 1778636515728,
+      "path": "prompts\\agents\\planning_agent.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783256337,
       "type": "file"
     },
     {
-      "path": "listeners\\approvals.py",
-      "accessCount": 4,
-      "lastAccessed": 1778644544012,
+      "path": "prompts\\agents\\design_agent.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783256551,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_notion_search.py",
-      "accessCount": 3,
-      "lastAccessed": 1778487972618,
+      "path": "prompts\\agents\\competitor_agent.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783256595,
       "type": "file"
     },
     {
       "path": "tests\\services\\test_agent_dispatch.py",
-      "accessCount": 3,
-      "lastAccessed": 1778487974841,
-      "type": "file"
-    },
-    {
-      "path": "scripts\\diag_read_page.py",
-      "accessCount": 3,
-      "lastAccessed": 1778494006191,
-      "type": "file"
-    },
-    {
-      "path": "docs\\superpowers\\specs\\2026-05-11-kimbiseo-notion-design.md",
-      "accessCount": 3,
-      "lastAccessed": 1778597632128,
-      "type": "file"
-    },
-    {
-      "path": "docs\\superpowers\\plans\\2026-05-13-kimbiseo-kb-capture.md",
-      "accessCount": 3,
-      "lastAccessed": 1778630064911,
-      "type": "file"
-    },
-    {
-      "path": "tests\\listeners\\test_approvals.py",
-      "accessCount": 3,
-      "lastAccessed": 1778644224439,
-      "type": "file"
-    },
-    {
-      "path": "README.md",
-      "accessCount": 2,
-      "lastAccessed": 1778487970255,
-      "type": "file"
-    },
-    {
-      "path": "tests\\services\\test_g2b.py",
-      "accessCount": 2,
-      "lastAccessed": 1778495106270,
-      "type": "file"
-    },
-    {
-      "path": "scripts\\probe_g2b.py",
-      "accessCount": 2,
-      "lastAccessed": 1778550755076,
-      "type": "file"
-    },
-    {
-      "path": "docs\\superpowers\\roadmap\\2026-05-11-usability-roadmap.md",
-      "accessCount": 2,
-      "lastAccessed": 1778597633019,
-      "type": "file"
-    },
-    {
-      "path": "docs\\superpowers\\brainstorm\\2026-05-13-kimbiseo-kb-capture-WIP.md",
-      "accessCount": 2,
-      "lastAccessed": 1778622847858,
-      "type": "file"
-    },
-    {
-      "path": ".env",
-      "accessCount": 2,
-      "lastAccessed": 1778643788102,
-      "type": "file"
-    },
-    {
-      "path": "services\\scheduler.py",
-      "accessCount": 2,
-      "lastAccessed": 1778644570601,
-      "type": "file"
-    },
-    {
-      "path": "services\\slack.py",
-      "accessCount": 2,
-      "lastAccessed": 1778644570746,
-      "type": "file"
-    },
-    {
-      "path": "tests",
       "accessCount": 1,
-      "lastAccessed": 1778487996027,
-      "type": "directory"
-    },
-    {
-      "path": "listeners",
-      "accessCount": 1,
-      "lastAccessed": 1778487996059,
-      "type": "directory"
-    },
-    {
-      "path": "scripts\\diag_g2b.py",
-      "accessCount": 1,
-      "lastAccessed": 1778494984162,
+      "lastAccessed": 1778783263782,
       "type": "file"
     },
     {
-      "path": "scripts\\probe_g2b_filter.py",
+      "path": "tests\\services\\test_agent_loop.py",
       "accessCount": 1,
-      "lastAccessed": 1778551252918,
+      "lastAccessed": 1778783264001,
       "type": "file"
     },
     {
-      "path": "kimbiseo_slack_bot_guide.md",
+      "path": "tests\\test_tools.py",
       "accessCount": 1,
-      "lastAccessed": 1778552028039,
+      "lastAccessed": 1778783264415,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_slack.py",
+      "path": "tests\\prompts\\test_agents.py",
       "accessCount": 1,
-      "lastAccessed": 1778637463791,
+      "lastAccessed": 1778783264507,
       "type": "file"
     },
     {
-      "path": "scripts\\setup_projects_db.py",
+      "path": "services\\run_budget.py",
       "accessCount": 1,
-      "lastAccessed": 1778637474182,
+      "lastAccessed": 1778783280190,
       "type": "file"
     },
     {
-      "path": "tests\\services\\test_scheduler.py",
+      "path": "tests\\services\\test_rfp_extract.py",
       "accessCount": 1,
-      "lastAccessed": 1778638461106,
+      "lastAccessed": 1778783284679,
       "type": "file"
     },
     {
-      "path": "tests\\listeners\\__init__.py",
+      "path": "tests\\integration\\test_rfp_to_hwp_e2e.py",
       "accessCount": 1,
-      "lastAccessed": 1778638476749,
+      "lastAccessed": 1778783293499,
       "type": "file"
     },
     {
-      "path": "scripts\\_oneshot_setup.py",
+      "path": "services\\thread_state.py",
       "accessCount": 1,
-      "lastAccessed": 1778641769632,
+      "lastAccessed": 1778783295530,
       "type": "file"
     },
     {
-      "path": "scripts\\_oneshot_repair.py",
+      "path": "services\\sqlite_thread_state.py",
       "accessCount": 1,
-      "lastAccessed": 1778642752761,
+      "lastAccessed": 1778783295748,
+      "type": "file"
+    },
+    {
+      "path": "services\\web_search.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783295953,
+      "type": "file"
+    },
+    {
+      "path": "services\\web_fetch.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783296054,
+      "type": "file"
+    },
+    {
+      "path": "services\\notion_kb.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783298749,
+      "type": "file"
+    },
+    {
+      "path": "services\\job_queue.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783299446,
+      "type": "file"
+    },
+    {
+      "path": "services\\manus.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783299591,
+      "type": "file"
+    },
+    {
+      "path": "services\\slack_history.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783302557,
+      "type": "file"
+    },
+    {
+      "path": "services\\slack_feedback.py",
+      "accessCount": 1,
+      "lastAccessed": 1778783303041,
       "type": "file"
     }
   ],

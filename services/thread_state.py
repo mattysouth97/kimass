@@ -2,9 +2,13 @@
 
 Consolidates the two former module-level dicts (THREAD_HISTORY in
 services/agent.py and THREAD_FILE_CACHE in listeners/assistant.py)
-behind a typed Protocol. The default adapter (InMemoryThreadStateStore)
-keeps state in-process; a future SQLite or Redis adapter can swap in
-without changing call sites.
+behind a typed Protocol. Two adapters ship:
+
+- InMemoryThreadStateStore — volatile, in-process. Default for local
+  dev + tests. Fast; loses state on restart.
+- SqliteThreadStateStore (in services/sqlite_thread_state.py) —
+  durable, file-backed. Selected at import time when
+  KIMBISEO_THREAD_STATE_DB_PATH is set (production / Fly.io).
 
 Eviction policy lives at the store: set_history trims to MAX_HISTORY
 internally so callers can't accidentally store unbounded history.
@@ -13,9 +17,11 @@ on new uploads.
 
 Access pattern: hybrid. Production code imports the module-level
 `STORE` singleton. Tests construct their own InMemoryThreadStateStore()
-for isolation when needed; otherwise reset state via clear_thread().
+(or SqliteThreadStateStore(":memory:")) for isolation when needed;
+otherwise reset state via clear_thread().
 """
 
+import os
 from typing import Protocol
 
 
@@ -92,6 +98,27 @@ class InMemoryThreadStateStore:
         self._files.pop(thread_ts, None)
 
 
-# Module-level singleton — production default. Tests may construct
-# their own InMemoryThreadStateStore for isolation.
-STORE: ThreadStateStore = InMemoryThreadStateStore()
+def _make_store() -> ThreadStateStore:
+    """Pick the adapter at import time.
+
+    Production (Fly): KIMBISEO_THREAD_STATE_DB_PATH is set →
+    SqliteThreadStateStore, persists to that file across deploys.
+
+    Local dev + tests: env var unset → InMemoryThreadStateStore, fast
+    and isolated per process.
+
+    Lazy-import the SQLite adapter so the module-import path stays
+    clean for callers that never need it (e.g. unit tests that don't
+    touch the filesystem).
+    """
+    db_path = os.environ.get("KIMBISEO_THREAD_STATE_DB_PATH", "").strip()
+    if db_path:
+        from services.sqlite_thread_state import SqliteThreadStateStore
+        return SqliteThreadStateStore(db_path=db_path)
+    return InMemoryThreadStateStore()
+
+
+# Module-level singleton — adapter selected by _make_store() at import.
+# Tests may construct their own InMemoryThreadStateStore() or
+# SqliteThreadStateStore(":memory:") for isolation.
+STORE: ThreadStateStore = _make_store()

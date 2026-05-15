@@ -10,8 +10,11 @@ exa-py>=1.0.0
 # Runtime deps for bundled skills (skills/hwpx-core/, skills/propose/)
 # Required when KIMBISEO_ENABLE_RFP_MODE=1 or KIMBISEO_ENABLE_RFP_WRITER_MODE=1.
 python-hwpx>=2.9.0  # HWPX read/text-extract — imports as `from hwpx import ...`
-python-docx>=1.1.0  # propose/scripts/export_docx.py
+pyhwp>=0.1.1  # binary .hwp intake — propose/scripts/extract_hwp.py shells out to its hwp5txt CLI
+python-docx>=1.1.0  # propose/scripts/export_docx.py + services/docx_writer.py
 python-pptx>=0.6.21  # propose/scripts/extract_pptx.py (company deck PPTX intake)
-pypdfium2>=4.0.0  # propose/scripts/extract_pdf.py (PDF deck / RFP intake)
+pypdfium2>=4.0.0  # propose/scripts/extract_pdf.py (PDF intake fallback when native API path unavailable)
+fpdf2>=2.7.6  # services/pdf_writer.py — markdown→PDF output (needs a CJK font; see pdf_writer docstring)
 Pillow>=10.0.0  # skills/hwpx-core/scripts/image_embedder.py
 lxml>=4.9  # XML manipulation in hwpx-core scripts (also pulled by python-hwpx)
+apscheduler>=3.10.0  # services/scheduler.py — Friday 09:00 KST project-update cron

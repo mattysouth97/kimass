@@ -39,6 +39,7 @@ from services.hwpx_runner import (
     HwpxValidationError,
     _run,
     _validate_hwpx_output,
+    analyze_template,
     build,
     md_parser,
     page_guard,
@@ -550,8 +551,15 @@ class TestMdParser:
         argv = mock_run.call_args[0][0]
         assert argv[0] == "python"
         assert argv[1].endswith("md_parser.py")
+        # md_parser.py's CLI is `[--output OUTPUT] input` — the input is a
+        # positional, the output is an OPTION. Regression guard: the output
+        # path must be preceded by --output, not passed as a 2nd positional
+        # (that bug caused `md_parser failed (exit=2): unrecognized arguments`).
         assert str(md) in argv
-        assert str(out_json) in argv
+        assert "--output" in argv
+        assert argv[argv.index("--output") + 1] == str(out_json)
+        # input path is positional (not preceded by a flag)
+        assert argv[2] == str(md)
         assert result == out_json
 
     def test_timeout_propagated(self, tmp_path):
@@ -645,6 +653,22 @@ class TestXmlWriter:
         assert "--style-config" in argv
         assert str(style) in argv
 
+    def test_wrap_section_flag(self, tmp_path):
+        """wrap_section=True adds --wrap-section (needed so the output is a
+        complete <hs:sec> body for build()'s --section override)."""
+        parsed = tmp_path / "parsed.json"
+        parsed.touch()
+        out_xml = tmp_path / "fragment.xml"
+
+        with patch("subprocess.run", return_value=_ok_proc()) as mock_run:
+            xml_writer(parsed, out_xml, wrap_section=True)
+        assert "--wrap-section" in mock_run.call_args[0][0]
+
+        # default: no --wrap-section
+        with patch("subprocess.run", return_value=_ok_proc()) as mock_run:
+            xml_writer(parsed, out_xml)
+        assert "--wrap-section" not in mock_run.call_args[0][0]
+
     def test_timeout_propagated(self, tmp_path):
         parsed = tmp_path / "parsed.json"
         parsed.touch()
@@ -686,4 +710,96 @@ class TestXmlWriter:
         with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("cmd", 60)):
             with pytest.raises(HwpxValidationError) as exc_info:
                 xml_writer(parsed, out_xml)
+        assert exc_info.value.stage == "timeout"
+
+
+# ---------------------------------------------------------------------------
+# build() — base-only invocation (no template / no section override)
+# ---------------------------------------------------------------------------
+
+class TestBuildBaseOnly:
+    def test_base_only_argv_omits_template_and_section(self, tmp_path):
+        """build(output_path=...) with no template/section produces a bare
+        base-template .hwpx — used as the analyze_template() input."""
+        output = tmp_path / "base.hwpx"
+
+        with patch("subprocess.run", return_value=_ok_proc()) as mock_run, \
+             patch("services.hwpx_runner._validate_hwpx_output"), \
+             patch("services.hwpx_runner.validate"):
+            result = build(output_path=output)
+
+        argv = mock_run.call_args[0][0]
+        assert argv[1].endswith("build_hwpx.py")
+        assert "--output" in argv
+        assert str(output) in argv
+        assert "--template" not in argv
+        assert "--section" not in argv
+        assert "--header" not in argv
+        assert result == output
+
+
+# ---------------------------------------------------------------------------
+# analyze_template()
+# ---------------------------------------------------------------------------
+
+class TestAnalyzeTemplate:
+    def test_argv_shape(self, tmp_path):
+        hwpx = tmp_path / "base.hwpx"
+        hwpx.touch()
+        style_map = tmp_path / "styles.json"
+
+        with patch("subprocess.run", return_value=_ok_proc()) as mock_run:
+            result = analyze_template(hwpx, style_map)
+
+        argv = mock_run.call_args[0][0]
+        assert argv[0] == "python"
+        assert argv[1].endswith("analyze_template.py")
+        assert argv[2] == str(hwpx)  # input is positional
+        assert "--style-map" in argv
+        assert argv[argv.index("--style-map") + 1] == str(style_map)
+        assert result == style_map
+
+    def test_forces_utf8_child_io(self, tmp_path):
+        """analyze_template.py prints a Korean report; the child stdout must be
+        forced to UTF-8 or it crashes under Windows cp949 after writing the
+        style map — turning a success into a non-zero exit."""
+        hwpx = tmp_path / "base.hwpx"
+        hwpx.touch()
+        style_map = tmp_path / "styles.json"
+
+        with patch("subprocess.run", return_value=_ok_proc()) as mock_run:
+            analyze_template(hwpx, style_map)
+
+        _, kwargs = mock_run.call_args
+        assert kwargs.get("env", {}).get("PYTHONIOENCODING") == "utf-8"
+
+    def test_timeout_propagated(self, tmp_path):
+        hwpx = tmp_path / "base.hwpx"
+        hwpx.touch()
+        style_map = tmp_path / "styles.json"
+
+        with patch("subprocess.run", return_value=_ok_proc()) as mock_run:
+            analyze_template(hwpx, style_map, timeout_s=42)
+
+        _, kwargs = mock_run.call_args
+        assert kwargs.get("timeout") == 42
+
+    def test_nonzero_raises(self, tmp_path):
+        hwpx = tmp_path / "base.hwpx"
+        hwpx.touch()
+        style_map = tmp_path / "styles.json"
+
+        with patch("subprocess.run", return_value=_fail_proc(1)):
+            with pytest.raises(HwpxValidationError) as exc_info:
+                analyze_template(hwpx, style_map)
+        assert exc_info.value.stage == "analyze_template"
+
+    def test_timeout_raises(self, tmp_path):
+        hwpx = tmp_path / "base.hwpx"
+        hwpx.touch()
+        style_map = tmp_path / "styles.json"
+
+        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("cmd", 60)):
+            with pytest.raises(HwpxValidationError) as exc_info:
+                analyze_template(hwpx, style_map)
         assert exc_info.value.stage == "timeout"

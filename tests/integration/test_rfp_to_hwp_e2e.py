@@ -488,7 +488,7 @@ class TestFullPipelineTextRfp:
             _resp([_tool_use_block("slack_search_history", {"query": "제안서", "days_back": 90}, "t4")], "tool_use"),
             _resp([_tool_use_block("compose_hwpx_draft", {"intake": {
                 "pricing": "350,000,000원", "team": "PM 1명", "differentiators": "AI 분석", "win_themes": "에너지 절감",
-            }}, "t5")], "tool_use"),
+            }, "format": "hwpx"}, "t5")], "tool_use"),
             _resp([_tool_use_block("upload_hwpx_to_thread", {
                 "hwpx_path": expected_hwpx_path_sub,
                 "title": "EMS 제안서",

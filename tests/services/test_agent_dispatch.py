@@ -234,6 +234,13 @@ def test_run_uses_design_profile_for_design_intent(monkeypatch):
     from unittest.mock import MagicMock, patch
     from services import agent as agent_mod
 
+    # This test asserts the design profile's tool list reaches the standard
+    # messages.create call. When FIGMA_MCP_TOKEN is set in the dev .env,
+    # _call_anthropic routes design-profile calls to beta.messages.create
+    # instead, so the standard mock never sees the kwargs. Strip the token
+    # to keep this test focused on profile selection.
+    monkeypatch.delenv("FIGMA_MCP_TOKEN", raising=False)
+
     captured = {}
 
     def fake_create(**kwargs):
@@ -248,7 +255,9 @@ def test_run_uses_design_profile_for_design_intent(monkeypatch):
         agent_mod.run(user_text="Figma 시안 검토 부탁", thread_ts="T2")
 
     tool_names = {t["name"] for t in captured["tools"]}
-    assert tool_names == {"ask_user_question", "web_search", "web_fetch"}
+    assert "ask_user_question" in tool_names
+    assert "figma_get_file" in tool_names
+    assert "figma_post_comment" in tool_names
     assert "디자인" in captured["system"]
 
 
@@ -305,3 +314,102 @@ def test_dispatch_delegate_to_manus(mock_manus):
     )
     assert result["type"] == "tool_result"
     assert "t1" in result["content"]
+
+
+def test_figma_get_file_is_in_dispatch():
+    """All 5 Figma tool keys must be present in the dispatch dict."""
+    ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=RunBudget())
+    dispatch = _build_dispatch(ctx)
+    expected = {
+        "figma_get_file",
+        "figma_get_nodes",
+        "figma_get_image_urls",
+        "figma_get_team_components",
+        "figma_post_comment",
+    }
+    missing = expected - set(dispatch.keys())
+    assert not missing, f"Missing Figma dispatch keys: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# Fix C — RFP intake cache: extract_rfp caches the full body to a temp file
+# and returns only a compact preview; compose_hwpx_draft reads the cache.
+# Stops the ~200K-token RFP body from round-tripping through Claude's context.
+# ---------------------------------------------------------------------------
+
+class TestRfpIntakeCacheDispatch:
+    def _ctx(self):
+        return RunContext(
+            thread_ts="T_cache_test", channel_id=None, slack_client=None, budget=RunBudget(),
+        )
+
+    def test_extract_rfp_caches_full_result_and_returns_compact_view(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+        monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+
+        huge_body = "가" * 50000  # simulate a large RFP body
+        full_result = {
+            "full_text": huge_body,
+            "sections": [{"title": "사업개요", "content": "..."}],
+            "detected_fields": {"agency": "한국해양교통안전공단"},
+        }
+        with patch("services.rfp_extract.extract_rfp", return_value=full_result):
+            dispatch = _build_dispatch(self._ctx())
+            result = dispatch["extract_rfp"]({"source_kind": "raw_text", "source_value": "x"})
+
+        # Agent-visible result is COMPACT — the 200K body is NOT in it.
+        assert "full_text" not in result
+        assert result["full_text_chars"] == 50000
+        assert len(result["full_text_preview"]) < 2000
+        assert result["sections"] == full_result["sections"]
+        assert result["detected_fields"] == full_result["detected_fields"]
+
+        # Full result IS cached to the temp file for compose_hwpx_draft.
+        import json as _json
+        from services.agent import _intake_cache_path
+        cache = _intake_cache_path("T_cache_test")
+        assert cache.exists()
+        assert _json.loads(cache.read_text(encoding="utf-8"))["full_text"] == huge_body
+
+    def test_compose_reads_cached_intake_not_agent_echo(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+        monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+
+        import json as _json
+        from services.agent import _intake_cache_path
+        full_intake = {"full_text": "전체 RFP 본문", "sections": [1, 2, 3], "detected_fields": {}}
+        _intake_cache_path("T_cache_test").write_text(
+            _json.dumps(full_intake, ensure_ascii=False), encoding="utf-8"
+        )
+
+        captured = {}
+
+        def _fake_compose(*, intake, ctx, format):
+            captured["intake"] = intake
+            captured["format"] = format
+            return {"output_path": "/tmp/x.hwpx", "summary_md": "s"}
+
+        with patch("services.propose_pipeline.compose_hwp_draft", side_effect=_fake_compose):
+            dispatch = _build_dispatch(self._ctx())
+            # Agent echoes back only a truncated preview — must be IGNORED.
+            dispatch["compose_hwpx_draft"]({"intake": {"full_text": "잘린 미리보기"}, "format": "pdf"})
+
+        assert captured["intake"] == full_intake  # cached full intake, not the echo
+        assert captured["format"] == "pdf"
+
+    def test_compose_falls_back_to_agent_intake_when_no_cache(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
+        monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+
+        captured = {}
+
+        def _fake_compose(*, intake, ctx, format):
+            captured["intake"] = intake
+            return {"output_path": "/tmp/x.hwpx", "summary_md": "s"}
+
+        with patch("services.propose_pipeline.compose_hwp_draft", side_effect=_fake_compose):
+            dispatch = _build_dispatch(self._ctx())  # no cache file written
+            agent_intake = {"full_text": "직접 제공된 intake", "sections": []}
+            dispatch["compose_hwpx_draft"]({"intake": agent_intake})
+
+        assert captured["intake"] == agent_intake
