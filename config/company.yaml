@@ -1,0 +1,61 @@
+# TheKIE 회사 정보 — proposal_data.py가 로드해 Chapter 01 정형 표 블록 생성용.
+# 누락 필드는 자동으로 "[확인 필요]" 플레이스홀더로 대체된다.
+
+company:
+  name: "[확인 필요]"                # schema: 회사명 (str)
+  ceo: "[확인 필요]"                 # schema: 대표자 성명 (str)
+  business_area: "[확인 필요]"       # schema: 사업분야 (str)
+  address: "[확인 필요]"             # schema: 본사 주소 (str)
+  phone: "[확인 필요]"               # schema: 대표 전화 (str)
+  fax: "[확인 필요]"                 # schema: 팩스 번호 (str)
+  founded: "[확인 필요]"             # schema: 설립년도 YYYY (str|int)
+  history:                           # schema: 주요연혁 (list[str]) — 연도별 한 줄씩
+    - "[확인 필요]"
+
+financials:                          # schema: 최근 3개년 재무현황 (단위: 백만원)
+  # 각 항목: {year, revenue, net_income, total_assets, total_liabilities, capital}
+  - year: "[확인 필요]"
+    revenue: "[확인 필요]"
+    net_income: "[확인 필요]"
+    total_assets: "[확인 필요]"
+    total_liabilities: "[확인 필요]"
+    capital: "[확인 필요]"
+  - year: "[확인 필요]"
+    revenue: "[확인 필요]"
+    net_income: "[확인 필요]"
+    total_assets: "[확인 필요]"
+    total_liabilities: "[확인 필요]"
+    capital: "[확인 필요]"
+  - year: "[확인 필요]"
+    revenue: "[확인 필요]"
+    net_income: "[확인 필요]"
+    total_assets: "[확인 필요]"
+    total_liabilities: "[확인 필요]"
+    capital: "[확인 필요]"
+
+org_chart:                           # schema: 조직도 (recursive tree)
+  # 각 노드: {name, children: [..]}; children 생략 가능 (leaf)
+  name: "[확인 필요]"
+  children: []
+
+personnel:                           # schema: 투입인력 목록
+  # 각 항목: {name, role, grade, career[], certs, age}
+  - name: "[확인 필요]"
+    role: "[확인 필요]"              # 본사업참여직위
+    grade: "[확인 필요]"             # 기술등급
+    age: "[확인 필요]"               # 만 N세
+    certs: "[확인 필요]"             # 자격증명
+    career:                          # 경력사항 (list of dicts)
+      - project: "[확인 필요]"
+        period: "[확인 필요]"
+        duty: "[확인 필요]"
+        client: "[확인 필요]"
+        note: ""
+
+similar_projects:                    # schema: 최근 3년 유사용역 실적
+  # 각 항목: {name, period, amount, client, role}
+  - name: "[확인 필요]"
+    period: "[확인 필요]"
+    amount: "[확인 필요]"
+    client: "[확인 필요]"
+    role: ""

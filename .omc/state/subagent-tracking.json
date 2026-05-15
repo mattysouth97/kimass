@@ -1,26 +1,185 @@
 {
   "agents": [
     {
-      "agent_id": "ac50ec03c1b84bfee",
-      "agent_type": "ruflo-core:coder",
-      "started_at": "2026-05-14T18:50:42.260Z",
+      "agent_id": "ab4ec82a5b6f834fb",
+      "agent_type": "phase-1-finalize",
+      "started_at": "2026-05-15T04:50:52.644Z",
       "parent_mode": "none",
-      "status": "completed",
-      "completed_at": "2026-05-14T18:55:27.608Z",
-      "duration_ms": 285348
+      "status": "running"
     },
     {
-      "agent_id": "a50686dcf9087d9f4",
-      "agent_type": "ruflo-core:coder",
-      "started_at": "2026-05-14T18:51:10.018Z",
+      "agent_id": "aa0d3e4499c849554",
+      "agent_type": "phase-2-data",
+      "started_at": "2026-05-15T04:51:35.184Z",
+      "parent_mode": "none",
+      "status": "running"
+    },
+    {
+      "agent_id": "a5d7a44f985746bbe",
+      "agent_type": "phase-1-finalize-2",
+      "started_at": "2026-05-15T04:52:04.800Z",
+      "parent_mode": "none",
+      "status": "running"
+    },
+    {
+      "agent_id": "a0b45a00e5de894b5",
+      "agent_type": "phase-2-data-2",
+      "started_at": "2026-05-15T04:52:53.863Z",
+      "parent_mode": "none",
+      "status": "running"
+    },
+    {
+      "agent_id": "a0bcafcf5d6647172",
+      "agent_type": "phase-2-data-3",
+      "started_at": "2026-05-15T09:21:58.678Z",
       "parent_mode": "none",
       "status": "completed",
-      "completed_at": "2026-05-14T18:56:17.203Z",
-      "duration_ms": 307185
+      "completed_at": "2026-05-15T09:27:44.537Z",
+      "duration_ms": 345859
+    },
+    {
+      "agent_id": "a8b119a3baa339647",
+      "agent_type": "phase-2-data-3",
+      "started_at": "2026-05-15T09:28:32.564Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:28:48.135Z",
+      "duration_ms": 15571
+    },
+    {
+      "agent_id": "afed4d9aa2361fb5e",
+      "agent_type": "phase-3-doc-model",
+      "started_at": "2026-05-15T09:31:18.508Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:36:19.481Z",
+      "duration_ms": 300973
+    },
+    {
+      "agent_id": "aa936f5104f99e0fe",
+      "agent_type": "oh-my-claudecode:architect",
+      "started_at": "2026-05-15T09:38:32.233Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:39:00.701Z",
+      "duration_ms": 28468
+    },
+    {
+      "agent_id": "a7cf23337adf59080",
+      "agent_type": "oh-my-claudecode:planner",
+      "started_at": "2026-05-15T09:34:51.263Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:35:37.066Z",
+      "duration_ms": 45803
+    },
+    {
+      "agent_id": "a3d3d79b985fd4bed",
+      "agent_type": "oh-my-claudecode:critic",
+      "started_at": "2026-05-15T09:40:02.620Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:40:28.862Z",
+      "duration_ms": 26242
+    },
+    {
+      "agent_id": "ae068f1fc6a04a9c4",
+      "agent_type": "oh-my-claudecode:architect",
+      "started_at": "2026-05-15T09:36:47.491Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:38:15.209Z",
+      "duration_ms": 87718
+    },
+    {
+      "agent_id": "a0be5910cc2adfd4e",
+      "agent_type": "phase-4a-pdf",
+      "started_at": "2026-05-15T09:38:36.808Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:42:57.201Z",
+      "duration_ms": 260393
+    },
+    {
+      "agent_id": "a341c9074fd12dd28",
+      "agent_type": "phase-4b-docx",
+      "started_at": "2026-05-15T09:39:02.964Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:43:37.948Z",
+      "duration_ms": 274984
+    },
+    {
+      "agent_id": "af943d88cdf9cbb26",
+      "agent_type": "phase-4c-hwpx",
+      "started_at": "2026-05-15T09:39:36.156Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:50:40.246Z",
+      "duration_ms": 664090
+    },
+    {
+      "agent_id": "a2009bdfcf65d1c08",
+      "agent_type": "oh-my-claudecode:critic",
+      "started_at": "2026-05-15T09:39:50.846Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:41:12.040Z",
+      "duration_ms": 81194
+    },
+    {
+      "agent_id": "a5c9da592e9af612e",
+      "agent_type": "oh-my-claudecode:planner",
+      "started_at": "2026-05-15T09:43:06.706Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:44:09.317Z",
+      "duration_ms": 62611
+    },
+    {
+      "agent_id": "a3c34d0b3d01db2c8",
+      "agent_type": "oh-my-claudecode:architect",
+      "started_at": "2026-05-15T09:45:22.935Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:46:57.695Z",
+      "duration_ms": 94760
+    },
+    {
+      "agent_id": "a8a70a2f1840f5518",
+      "agent_type": "oh-my-claudecode:critic",
+      "started_at": "2026-05-15T09:48:33.068Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:50:06.111Z",
+      "duration_ms": 93043
+    },
+    {
+      "agent_id": "a0cf2b23cbf0242d9",
+      "agent_type": "oh-my-claudecode:planner",
+      "started_at": "2026-05-15T09:51:38.742Z",
+      "parent_mode": "none",
+      "status": "completed",
+      "completed_at": "2026-05-15T09:52:18.184Z",
+      "duration_ms": 39442
+    },
+    {
+      "agent_id": "afbbbb2e77f64cffd",
+      "agent_type": "oh-my-claudecode:architect",
+      "started_at": "2026-05-15T09:53:18.990Z",
+      "parent_mode": "none",
+      "status": "running"
+    },
+    {
+      "agent_id": "a5c0a27ea57274ea4",
+      "agent_type": "phase-5-integration",
+      "started_at": "2026-05-15T09:53:40.484Z",
+      "parent_mode": "none",
+      "status": "running"
     }
   ],
-  "total_spawned": 2,
-  "total_completed": 2,
+  "total_spawned": 23,
+  "total_completed": 17,
   "total_failed": 0,
-  "last_updated": "2026-05-14T18:56:17.316Z"
+  "last_updated": "2026-05-15T09:53:40.596Z"
 }

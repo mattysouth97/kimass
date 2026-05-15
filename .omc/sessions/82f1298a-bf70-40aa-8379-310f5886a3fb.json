@@ -1,9 +1,9 @@
 {
   "session_id": "82f1298a-bf70-40aa-8379-310f5886a3fb",
-  "ended_at": "2026-05-14T17:55:25.132Z",
+  "ended_at": "2026-05-14T20:16:52.719Z",
   "reason": "other",
-  "agents_spawned": 1,
-  "agents_completed": 1,
+  "agents_spawned": 0,
+  "agents_completed": 0,
   "modes_used": [
     "deep-interview"
   ]

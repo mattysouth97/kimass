@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-05-14T18:56:17.203Z",
+  "updatedAt": "2026-05-15T09:53:40.484Z",
   "missions": [
     {
       "id": "session:4ea43a36-f27e-4fd6-a9ae-a047e46979e8:none",
@@ -812,144 +812,258 @@
       ]
     },
     {
-      "id": "session:f1044aae-54f3-450b-a3d4-9155943c83bb:none",
+      "id": "session:aa6f9d1a-1ecb-469f-ad16-76b203f5fa6e:none",
       "source": "session",
       "name": "none",
       "objective": "Session mission",
-      "createdAt": "2026-05-13T16:10:27.651Z",
-      "updatedAt": "2026-05-14T18:56:17.203Z",
-      "status": "done",
-      "workerCount": 8,
+      "createdAt": "2026-05-15T04:50:52.644Z",
+      "updatedAt": "2026-05-15T09:53:40.484Z",
+      "status": "running",
+      "workerCount": 21,
       "taskCounts": {
-        "total": 8,
+        "total": 21,
         "pending": 0,
         "blocked": 0,
-        "inProgress": 0,
-        "completed": 8,
+        "inProgress": 6,
+        "completed": 15,
         "failed": 0
       },
       "agents": [
         {
-          "name": "ruflo-core:coder:a8ba3a6",
-          "role": "ruflo-core:coder",
-          "ownership": "a8ba3a6fa72fa70b0",
-          "status": "done",
+          "name": "phase-1-finalize:ab4ec82",
+          "role": "phase-1-finalize",
+          "ownership": "ab4ec82a5b6f834fb",
+          "status": "running",
           "currentStep": null,
-          "latestUpdate": "completed",
+          "latestUpdate": null,
           "completedSummary": null,
-          "updatedAt": "2026-05-13T16:31:36.377Z"
+          "updatedAt": "2026-05-15T04:50:52.644Z"
         },
         {
-          "name": "ruflo-core:coder:a4d7863",
-          "role": "ruflo-core:coder",
-          "ownership": "a4d786309831dad7b",
-          "status": "done",
+          "name": "phase-2-data:aa0d3e4",
+          "role": "phase-2-data",
+          "ownership": "aa0d3e4499c849554",
+          "status": "running",
           "currentStep": null,
-          "latestUpdate": "completed",
+          "latestUpdate": null,
           "completedSummary": null,
-          "updatedAt": "2026-05-13T16:17:53.662Z"
+          "updatedAt": "2026-05-15T04:51:35.184Z"
         },
         {
-          "name": "ruflo-core:coder:ac26951",
-          "role": "ruflo-core:coder",
-          "ownership": "ac2695103585e50cb",
-          "status": "done",
+          "name": "phase-1-finalize-2:a5d7a44",
+          "role": "phase-1-finalize-2",
+          "ownership": "a5d7a44f985746bbe",
+          "status": "running",
           "currentStep": null,
-          "latestUpdate": "completed",
+          "latestUpdate": null,
           "completedSummary": null,
-          "updatedAt": "2026-05-13T16:23:28.069Z"
+          "updatedAt": "2026-05-15T04:52:04.800Z"
         },
         {
-          "name": "ruflo-core:coder:a5ad154",
-          "role": "ruflo-core:coder",
-          "ownership": "a5ad15448f171d117",
-          "status": "done",
+          "name": "phase-2-data-2:a0b45a0",
+          "role": "phase-2-data-2",
+          "ownership": "a0b45a00e5de894b5",
+          "status": "running",
           "currentStep": null,
-          "latestUpdate": "completed",
+          "latestUpdate": null,
           "completedSummary": null,
-          "updatedAt": "2026-05-13T16:21:46.267Z"
+          "updatedAt": "2026-05-15T04:52:53.863Z"
         },
         {
-          "name": "ruflo-core:coder:ac7c230",
-          "role": "ruflo-core:coder",
-          "ownership": "ac7c230728cae7a0c",
+          "name": "phase-2-data-3:a0bcafc",
+          "role": "phase-2-data-3",
+          "ownership": "a0bcafcf5d6647172",
           "status": "done",
           "currentStep": null,
           "latestUpdate": "completed",
           "completedSummary": null,
-          "updatedAt": "2026-05-14T00:58:38.019Z"
+          "updatedAt": "2026-05-15T09:27:44.537Z"
         },
         {
-          "name": "ruflo-core:coder:adce852",
-          "role": "ruflo-core:coder",
-          "ownership": "adce852b79299a5e0",
+          "name": "phase-2-data-3:a8b119a",
+          "role": "phase-2-data-3",
+          "ownership": "a8b119a3baa339647",
           "status": "done",
           "currentStep": null,
           "latestUpdate": "completed",
           "completedSummary": null,
-          "updatedAt": "2026-05-14T01:00:56.674Z"
+          "updatedAt": "2026-05-15T09:28:48.135Z"
         },
         {
-          "name": "ruflo-core:coder:ac50ec0",
-          "role": "ruflo-core:coder",
-          "ownership": "ac50ec03c1b84bfee",
+          "name": "phase-3-doc-model:afed4d9",
+          "role": "phase-3-doc-model",
+          "ownership": "afed4d9aa2361fb5e",
           "status": "done",
           "currentStep": null,
           "latestUpdate": "completed",
           "completedSummary": null,
-          "updatedAt": "2026-05-14T18:55:27.608Z"
+          "updatedAt": "2026-05-15T09:36:19.481Z"
         },
         {
-          "name": "ruflo-core:coder:a50686d",
-          "role": "ruflo-core:coder",
-          "ownership": "a50686dcf9087d9f4",
+          "name": "architect:aa936f5",
+          "role": "architect",
+          "ownership": "aa936f5104f99e0fe",
           "status": "done",
           "currentStep": null,
           "latestUpdate": "completed",
           "completedSummary": null,
-          "updatedAt": "2026-05-14T18:56:17.203Z"
+          "updatedAt": "2026-05-15T09:39:00.701Z"
+        },
+        {
+          "name": "planner:a7cf233",
+          "role": "planner",
+          "ownership": "a7cf23337adf59080",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:35:37.066Z"
+        },
+        {
+          "name": "critic:a3d3d79",
+          "role": "critic",
+          "ownership": "a3d3d79b985fd4bed",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:40:28.862Z"
+        },
+        {
+          "name": "architect:ae068f1",
+          "role": "architect",
+          "ownership": "ae068f1fc6a04a9c4",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:38:15.209Z"
+        },
+        {
+          "name": "phase-4a-pdf:a0be591",
+          "role": "phase-4a-pdf",
+          "ownership": "a0be5910cc2adfd4e",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:42:57.201Z"
+        },
+        {
+          "name": "phase-4b-docx:a341c90",
+          "role": "phase-4b-docx",
+          "ownership": "a341c9074fd12dd28",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:43:37.948Z"
+        },
+        {
+          "name": "phase-4c-hwpx:af943d8",
+          "role": "phase-4c-hwpx",
+          "ownership": "af943d88cdf9cbb26",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:50:40.246Z"
+        },
+        {
+          "name": "critic:a2009bd",
+          "role": "critic",
+          "ownership": "a2009bdfcf65d1c08",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:41:12.040Z"
+        },
+        {
+          "name": "planner:a5c9da5",
+          "role": "planner",
+          "ownership": "a5c9da592e9af612e",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:44:09.317Z"
+        },
+        {
+          "name": "architect:a3c34d0",
+          "role": "architect",
+          "ownership": "a3c34d0b3d01db2c8",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:46:57.695Z"
+        },
+        {
+          "name": "critic:a8a70a2",
+          "role": "critic",
+          "ownership": "a8a70a2f1840f5518",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:50:06.111Z"
+        },
+        {
+          "name": "planner:a0cf2b2",
+          "role": "planner",
+          "ownership": "a0cf2b23cbf0242d9",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:52:18.184Z"
+        },
+        {
+          "name": "architect:afbbbb2",
+          "role": "architect",
+          "ownership": "afbbbb2e77f64cffd",
+          "status": "running",
+          "currentStep": null,
+          "latestUpdate": null,
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:53:18.990Z"
+        },
+        {
+          "name": "phase-5-integration:a5c0a27",
+          "role": "phase-5-integration",
+          "ownership": "a5c0a27ea57274ea4",
+          "status": "running",
+          "currentStep": null,
+          "latestUpdate": null,
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:53:40.484Z"
         }
       ],
       "timeline": [
         {
-          "id": "session-stop:adce852b79299a5e0:2026-05-14T01:00:56.674Z",
-          "at": "2026-05-14T01:00:56.674Z",
+          "id": "session-stop:a0cf2b23cbf0242d9:2026-05-15T09:52:18.184Z",
+          "at": "2026-05-15T09:52:18.184Z",
           "kind": "completion",
-          "agent": "ruflo-core:coder:adce852",
+          "agent": "planner:a0cf2b2",
           "detail": "completed",
-          "sourceKey": "session-stop:adce852b79299a5e0"
+          "sourceKey": "session-stop:a0cf2b23cbf0242d9"
         },
         {
-          "id": "session-start:ac50ec03c1b84bfee:2026-05-14T18:50:42.260Z",
-          "at": "2026-05-14T18:50:42.260Z",
+          "id": "session-start:afbbbb2e77f64cffd:2026-05-15T09:53:18.990Z",
+          "at": "2026-05-15T09:53:18.990Z",
           "kind": "update",
-          "agent": "ruflo-core:coder:ac50ec0",
-          "detail": "started ruflo-core:coder:ac50ec0",
-          "sourceKey": "session-start:ac50ec03c1b84bfee"
+          "agent": "architect:afbbbb2",
+          "detail": "started architect:afbbbb2",
+          "sourceKey": "session-start:afbbbb2e77f64cffd"
         },
         {
-          "id": "session-start:a50686dcf9087d9f4:2026-05-14T18:51:10.018Z",
-          "at": "2026-05-14T18:51:10.018Z",
+          "id": "session-start:a5c0a27ea57274ea4:2026-05-15T09:53:40.484Z",
+          "at": "2026-05-15T09:53:40.484Z",
           "kind": "update",
-          "agent": "ruflo-core:coder:a50686d",
-          "detail": "started ruflo-core:coder:a50686d",
-          "sourceKey": "session-start:a50686dcf9087d9f4"
-        },
-        {
-          "id": "session-stop:ac50ec03c1b84bfee:2026-05-14T18:55:27.608Z",
-          "at": "2026-05-14T18:55:27.608Z",
-          "kind": "completion",
-          "agent": "ruflo-core:coder:ac50ec0",
-          "detail": "completed",
-          "sourceKey": "session-stop:ac50ec03c1b84bfee"
-        },
-        {
-          "id": "session-stop:a50686dcf9087d9f4:2026-05-14T18:56:17.203Z",
-          "at": "2026-05-14T18:56:17.203Z",
-          "kind": "completion",
-          "agent": "ruflo-core:coder:a50686d",
-          "detail": "completed",
-          "sourceKey": "session-stop:a50686dcf9087d9f4"
+          "agent": "phase-5-integration:a5c0a27",
+          "detail": "started phase-5-integration:a5c0a27",
+          "sourceKey": "session-start:a5c0a27ea57274ea4"
         }
       ]
     }

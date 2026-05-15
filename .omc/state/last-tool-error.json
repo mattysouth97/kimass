@@ -1,7 +1,7 @@
 {
   "tool_name": "Bash",
-  "tool_input_preview": "{\"command\":\"cd \\\"c:/Users/Nam/Slack-App_v2\\\" && PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe -c \\\"\\nimport notion_client\\nprint('notion-client version:', notion_client.__version__)\\nfrom notion_cli...",
-  "error": "Exit code 1\nTraceback (most recent call last):\r\n  File \"<string>\", line 3, in <module>\r\nAttributeError: module 'notion_client' has no attribute '__version__'",
-  "timestamp": "2026-05-14T19:48:49.568Z",
+  "tool_input_preview": "{\"command\":\"cd c:/Users/Nam/Slack-App_v2 && ls tests/services/test_pdf_writer*.py tests/services/test_docx_writer*.py tests/services/test_hwpx_writer*.py 2>&1\",\"description\":\"List parallel test files\"...",
+  "error": "Exit code 2\nls: cannot access 'tests/services/test_hwpx_writer*.py': No such file or directory\ntests/services/test_docx_writer.py\ntests/services/test_docx_writer_build_document.py\ntests/services/test_pdf_writer.py\ntests/services/test_pdf_writer_build_document.py",
+  "timestamp": "2026-05-15T09:48:56.954Z",
   "retry_count": 2
 }

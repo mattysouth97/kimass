@@ -19,7 +19,7 @@
   },
   "build": {
     "buildCommand": null,
-    "testCommand": "cd \"c:/Users/Nam/Slack-App_v2\" && .venv/Scripts/python.exe -m pytest tests/services/test_projects.py tests/services/test_scheduler.py tests/listeners/test_approvals.py -q 2>&1 | tail -6; echo \"=== FULL SUITE ===\"; .venv/Scripts/python.exe -m pytest -q 2>&1 | tail -6",
+    "testCommand": "cd \"c:/Users/Nam/Slack-App_v2\" && echo \"=== Phase 4c implementation surface ===\" && grep -n \"def build_document\\|def image_embed\\|fallback\\|WARNING\\|partial.build\\|cover_xml\\|divider_xml\\|header.xml\" services/hwpx_runner.py | head -25 && echo \"\" && echo \"=== Phase 4c targeted tests ===\" && .venv/Scripts/python.exe -m pytest tests/services/test_hwpx_runner.py tests/services/test_hwpx_runner_build_document.py -q 2>&1 | tail -25 && echo \"\" && echo \"=== FULL SUITE (independent verification of all 3 Phase 4) ===\" && .venv/Scripts/python.exe -m pytest -q 2>&1 | tail -15",
     "lintCommand": null,
     "devCommand": null,
     "scripts": {}
@@ -165,14 +165,38 @@
   "hotPaths": [
     {
       "path": "services\\propose_pipeline.py",
-      "accessCount": 18,
-      "lastAccessed": 1778783663111,
+      "accessCount": 30,
+      "lastAccessed": 1778838039410,
       "type": "file"
     },
     {
       "path": "services\\proposal_finalize.py",
+      "accessCount": 15,
+      "lastAccessed": 1778837490417,
+      "type": "file"
+    },
+    {
+      "path": "services\\pdf_writer.py",
+      "accessCount": 15,
+      "lastAccessed": 1778838065262,
+      "type": "file"
+    },
+    {
+      "path": "",
+      "accessCount": 14,
+      "lastAccessed": 1778820736709,
+      "type": "directory"
+    },
+    {
+      "path": "docs\\proposal_quality_upgrade.md",
       "accessCount": 11,
-      "lastAccessed": 1778783268276,
+      "lastAccessed": 1778837955337,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_proposal_finalize.py",
+      "accessCount": 10,
+      "lastAccessed": 1778820740054,
       "type": "file"
     },
     {
@@ -182,21 +206,9 @@
       "type": "directory"
     },
     {
-      "path": "tests\\services\\test_proposal_finalize.py",
-      "accessCount": 8,
-      "lastAccessed": 1778783284175,
-      "type": "file"
-    },
-    {
       "path": "tests\\services\\test_propose_pipeline.py",
-      "accessCount": 7,
-      "lastAccessed": 1778783313007,
-      "type": "directory"
-    },
-    {
-      "path": "",
-      "accessCount": 7,
-      "lastAccessed": 1778784652539,
+      "accessCount": 9,
+      "lastAccessed": 1778820745286,
       "type": "directory"
     },
     {
@@ -204,6 +216,42 @@
       "accessCount": 6,
       "lastAccessed": 1778785136042,
       "type": "file"
+    },
+    {
+      "path": "services\\docx_writer.py",
+      "accessCount": 6,
+      "lastAccessed": 1778838090952,
+      "type": "file"
+    },
+    {
+      "path": "services\\hwpx_runner.py",
+      "accessCount": 6,
+      "lastAccessed": 1778838190164,
+      "type": "file"
+    },
+    {
+      "path": "services\\rfp_extract.py",
+      "accessCount": 4,
+      "lastAccessed": 1778837497663,
+      "type": "file"
+    },
+    {
+      "path": "skills\\propose\\references\\outline-prompt.md",
+      "accessCount": 4,
+      "lastAccessed": 1778837613989,
+      "type": "file"
+    },
+    {
+      "path": "skills\\propose\\references\\draft-prompt.md",
+      "accessCount": 4,
+      "lastAccessed": 1778837637814,
+      "type": "file"
+    },
+    {
+      "path": "services",
+      "accessCount": 4,
+      "lastAccessed": 1778838032873,
+      "type": "directory"
     },
     {
       "path": "CLAUDE.md",
@@ -218,46 +266,10 @@
       "type": "file"
     },
     {
-      "path": "skills\\propose\\references\\draft-prompt.md",
-      "accessCount": 2,
-      "lastAccessed": 1778780600534,
-      "type": "file"
-    },
-    {
-      "path": "services\\rfp_extract.py",
-      "accessCount": 2,
-      "lastAccessed": 1778783268912,
-      "type": "file"
-    },
-    {
-      "path": "services\\hwpx_runner.py",
-      "accessCount": 2,
-      "lastAccessed": 1778783269558,
-      "type": "file"
-    },
-    {
       "path": "services\\run_context.py",
       "accessCount": 2,
       "lastAccessed": 1778783280492,
       "type": "file"
-    },
-    {
-      "path": "services\\docx_writer.py",
-      "accessCount": 2,
-      "lastAccessed": 1778783280723,
-      "type": "file"
-    },
-    {
-      "path": "services\\pdf_writer.py",
-      "accessCount": 2,
-      "lastAccessed": 1778783280791,
-      "type": "file"
-    },
-    {
-      "path": "services",
-      "accessCount": 2,
-      "lastAccessed": 1778783294450,
-      "type": "directory"
     },
     {
       "path": "services\\slack_upload.py",
@@ -278,9 +290,15 @@
       "type": "file"
     },
     {
-      "path": "docs\\proposal_quality_upgrade.md",
-      "accessCount": 1,
-      "lastAccessed": 1778779304232,
+      "path": "skills\\propose\\scripts\\export_docx.py",
+      "accessCount": 2,
+      "lastAccessed": 1778837978445,
+      "type": "file"
+    },
+    {
+      "path": "skills\\hwpx-core\\scripts\\image_embedder.py",
+      "accessCount": 2,
+      "lastAccessed": 1778838002021,
       "type": "file"
     },
     {
@@ -288,12 +306,6 @@
       "accessCount": 1,
       "lastAccessed": 1778779305407,
       "type": "directory"
-    },
-    {
-      "path": "skills\\propose\\references\\outline-prompt.md",
-      "accessCount": 1,
-      "lastAccessed": 1778779320235,
-      "type": "file"
     },
     {
       "path": "skills\\propose\\references\\rfp-extractor-prompt.md",
@@ -317,18 +329,6 @@
       "path": "skills\\hwpx-core\\SKILL.md",
       "accessCount": 1,
       "lastAccessed": 1778779333785,
-      "type": "file"
-    },
-    {
-      "path": "skills\\hwpx-core\\scripts\\image_embedder.py",
-      "accessCount": 1,
-      "lastAccessed": 1778779334047,
-      "type": "file"
-    },
-    {
-      "path": "skills\\propose\\scripts\\export_docx.py",
-      "accessCount": 1,
-      "lastAccessed": 1778779347929,
       "type": "file"
     },
     {

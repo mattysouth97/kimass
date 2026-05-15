@@ -1,0 +1,18 @@
+# 발주처별 표지/제출문 변수 — proposal_data.load_client(agency) 가 사용.
+# 미등록 발주처 요청 시 _default 항목으로 폴백한다.
+
+_default:
+  logo_path: ""                                  # 발주처 로고 파일 경로 (선택)
+  salutation: "○○ 이사장 귀하"                  # 제출문 끝맺음 호칭
+  display_name: "[발주처 미지정]"                # 표지에 노출되는 정식명
+
+# 실제 발주처 예시 — 키는 agency 정식명 그대로
+한국에너지공단:
+  logo_path: ""
+  salutation: "한국에너지공단 이사장 귀하"
+  display_name: "한국에너지공단"
+
+한국해양교통안전공단:
+  logo_path: ""
+  salutation: "한국해양교통안전공단 이사장 귀하"
+  display_name: "한국해양교통안전공단"

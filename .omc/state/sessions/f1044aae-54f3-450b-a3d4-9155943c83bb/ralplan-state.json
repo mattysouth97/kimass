@@ -1,0 +1,11 @@
+{
+  "active": true,
+  "started_at": "2026-05-15T09:32:18.974Z",
+  "current_phase": "ralplan",
+  "original_prompt": "/ralplan finish off",
+  "session_id": "f1044aae-54f3-450b-a3d4-9155943c83bb",
+  "project_path": "c:\\Users\\Nam\\Slack-App_v2",
+  "awaiting_confirmation": true,
+  "awaiting_confirmation_set_at": "2026-05-15T09:32:18.974Z",
+  "last_checked_at": "2026-05-15T09:32:18.974Z"
+}

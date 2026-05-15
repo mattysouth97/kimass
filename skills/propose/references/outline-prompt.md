@@ -27,7 +27,11 @@ You are a senior Korean energy-sector consultant drafting a proposal outline. Yo
    - "word_target": 대략 단어 수 (page_limit 존재 시 1매 ≈ 400 단어 기준)
 3. capability_gap=true 인 섹션에는 plan 에 "ANALYST FILL:" 접두사를 붙이고,
    분석가에게 요청할 질문을 1-2개 제안한다.
-4. 응답은 JSON 객체 하나.
+4. 각 outline 항목에는 `"chapter": 2 | 3` 필드를 포함한다.
+   - 용역수행 방법·능력·일정·기타 (배경·필요성, 목적·범위, 수행방법, 능력 입증) → `chapter: 2`
+   - 과업별 세부 추진전략·방법론·예시 → `chapter: 3`
+   - 기준이 모호하면 `chapter: 3` (안전 기본값).
+5. 응답은 JSON 객체 하나.
 
 반환 JSON 스키마:
 {
@@ -39,7 +43,8 @@ You are a senior Korean energy-sector consultant drafting a proposal outline. Yo
       "evidence": [string],
       "capability_gap": boolean,
       "word_target": number,
-      "analyst_questions": [string] | null
+      "analyst_questions": [string] | null,
+      "chapter": 2 | 3
     }
   ],
   "overall_notes": string | null

@@ -1,0 +1,21 @@
+# 용역수행 표준 단계 — proposal_data.load_schedule_template() 가 사용.
+# 각 단계의 시작/종료 비율(0.0~1.0)을 RFP 사업기간에 곱해 간트차트로 렌더링한다.
+
+- name: "분석"
+  start_frac: 0.0
+  end_frac: 0.15
+- name: "설계"
+  start_frac: 0.10
+  end_frac: 0.35
+- name: "개발"
+  start_frac: 0.30
+  end_frac: 0.70
+- name: "통합테스트"
+  start_frac: 0.65
+  end_frac: 0.80
+- name: "시범운영"
+  start_frac: 0.75
+  end_frac: 0.90
+- name: "안정화"
+  start_frac: 0.85
+  end_frac: 1.0
