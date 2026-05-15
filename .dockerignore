@@ -1,0 +1,59 @@
+# Never ship .env to the image — secrets injected via `fly secrets set` instead.
+.env
+.env.*
+!.env.example
+
+# Dev environments
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
+
+# VCS
+.git/
+.gitignore
+.gitattributes
+
+# Local OMC / agent state — none of this belongs in the deployed image
+.omc/
+.claude/
+.notepad/
+
+# Editor/IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Tests don't run inside the production container
+tests/
+
+# Docs / plans — they're load-bearing for development, not runtime
+docs/
+*.md
+!CLAUDE.md
+!skills/*/SKILL.md
+!skills/*/references/**/*.md
+!skills/*/scripts/**/*.md
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Logs and temp
+*.log
+tmp/
+temp/
+
+# Platform turds
+.DS_Store
+Thumbs.db
+desktop.ini

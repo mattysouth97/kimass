@@ -1,0 +1,57 @@
+# Fly.io app config — kimbiseo Korean Slack bot.
+#
+# Single-process, always-on. No inbound HTTP (Slack Socket Mode is outbound
+# WSS), so no [http_service] section. Singapore region for ~70 ms RTT
+# to Korea. Persistent volume at /data for the SQLite JobQueue.
+#
+# Deploy:  fly launch --no-deploy   (first time, scaffolds app + db row)
+#          fly volumes create kimbiseo_data --region sin --size 1
+#          fly secrets set <K1>=<V1> <K2>=<V2> …   (from DEPLOY.md)
+#          fly deploy
+#
+# Logs:    fly logs
+# SSH:     fly ssh console
+
+# App name is the Fly-generated one — "kimbiseo" was already taken in Fly's
+# global namespace when `fly launch` ran. Functionally irrelevant (it's just
+# the deploy target identifier); rename later via `fly apps create` + migrate
+# if a prettier name matters.
+app = "slackapp-cnwqpq"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# Persistent state — SQLite JobQueue lives here, plus future KB state files
+# (Friday-cycle schedule cursor, etc.). Survives deploys and machine restarts.
+[mounts]
+  source = "kimbiseo_data"
+  destination = "/data"
+
+# Single VM. SocketModeHandler is sticky to one connection — running >1
+# instance would create duplicate Slack message handling and a race on
+# the SQLite WAL. Scale up only after migrating to HTTP transport.
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+  cpus = 1
+
+# Process-died auto-restart is Fly's default and the only health check we
+# want (per Q9). Slack Bolt handles WSS reconnects internally.
+[deploy]
+  strategy = "immediate"
+
+# Env vars that are NOT secrets — safe to commit. Secrets (tokens, keys)
+# go through `fly secrets set` and never appear in this file.
+[env]
+  KIMBISEO_JOBS_DB_PATH = "/data/kimbiseo_jobs.db"
+  # Durable ThreadStateStore — SQLite-backed, lives on /data volume.
+  # Unset → falls back to InMemoryThreadStateStore (volatile across deploys).
+  # Setting this is what makes conversation history survive `fly deploy`.
+  KIMBISEO_THREAD_STATE_DB_PATH = "/data/kimbiseo_thread_state.db"
+  TZ = "Asia/Seoul"
+  # Disable Figma MCP path on prod until a valid OAuth token exists — the
+  # PAT currently in .env is rejected by mcp.figma.com. Graceful fallback
+  # in services/agent.py already handles this, but leaving the flag set
+  # adds a one-time 400 round-trip on each cold start. Skip it cleanly.
+  KIMBISEO_ENABLE_CC_DELEGATE = "0"
