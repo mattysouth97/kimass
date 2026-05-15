@@ -1,0 +1,2 @@
+# kimass
+slack app
