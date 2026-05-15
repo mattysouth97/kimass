@@ -24,10 +24,13 @@ from pathlib import Path
 
 from anthropic import Anthropic
 
+from services import chart_render
 from services import hwpx_runner
 from services import notion_kb
 from services import docx_writer
 from services import pdf_writer
+from services import proposal_data
+from services import proposal_document
 from services import proposal_finalize
 from services.run_context import RunContext
 
@@ -614,99 +617,132 @@ def _lint_and_retry(proposal_md: str) -> tuple[str, float]:
 
 
 # ---------------------------------------------------------------------------
-# Step 9: HWPX compose via hwpx_runner
+# Step 9: ProposalDocument compose dispatch (Phase 5 — new pipeline)
+#
+# The compose stage builds one ProposalDocument from the finalized markdown
+# + config dataclasses (company / client / schedule) + RFP intake, then hands
+# that single model to the format-specific writer.build_document(...).
+#
+# The legacy _compose_pdf / _compose_docx / _compose_hwpx helpers have been
+# superseded by this dispatch — they took raw markdown directly into each
+# writer.build() and lacked Korean public-RFP scaffolding (cover, 제출문, TOC,
+# chapter dividers, page-number footer, 정형 표 blocks, n·Ÿ·- bullet hierarchy).
 # ---------------------------------------------------------------------------
 
 
-def _compose_hwpx(proposal_md: str, ctx) -> Path:
-    """Write proposal.md to temp, then run the verified hwpx-core chain.
+def _resolve_output_dir(ctx) -> Path:
+    """Return the writer output_dir, defaulting to tempfile.gettempdir().
 
-    Chain (each step empirically verified end-to-end):
-      1. build()            — produce a bare base-template .hwpx
-      2. analyze_template() — extract its style map (xml_writer requires one)
-      3. md_parser()        — markdown → parsed JSON blocks
-      4. xml_writer()       — parsed JSON + styles → wrapped <hs:sec> XML
-      5. build()            — base template + generated section → final .hwpx
-
-    The base template is used directly: build_hwpx.py's --template only accepts
-    gonmun|report|minutes (argparse choices), and the base template alone
-    produces a valid, well-styled .hwpx.
+    Accepts both RunContext (attribute access) and plain dict (legacy code
+    paths in older internal callers).
     """
-    # Support both RunContext (attribute access) and plain dict (legacy tests for internal helper)
     if isinstance(ctx, dict):
         _out = ctx.get("output_dir")
     else:
         _out = getattr(ctx, "output_dir", None)
     output_dir = Path(_out or tempfile.gettempdir())
     output_dir.mkdir(parents=True, exist_ok=True)
+    return output_dir
 
-    md_path = output_dir / "proposal.md"
-    md_path.write_text(proposal_md, encoding="utf-8")
 
-    base_hwpx_path = output_dir / "_base_template.hwpx"
-    styles_json_path = output_dir / "_styles.json"
-    parsed_json_path = output_dir / "proposal_parsed.json"
-    section_xml_path = output_dir / "proposal_section.xml"
-    hwpx_path = output_dir / "proposal.hwpx"
+def _detected_field(intake: dict, name: str) -> str | None:
+    """Pull *name* from intake.detected_fields or top-level intake keys.
 
-    # 1-2. Build a base-template .hwpx and extract its style map. xml_writer.py
-    #      requires a --style-config and analyze_template is its only producer.
-    hwpx_runner.build(output_path=base_hwpx_path)
-    hwpx_runner.analyze_template(base_hwpx_path, styles_json_path)
+    Returns None when missing — caller decides on the fallback (e.g. the
+    "_default" client entry, or [확인 필요]).
+    """
+    if not isinstance(intake, dict):
+        return None
+    detected = intake.get("detected_fields")
+    if isinstance(detected, dict):
+        v = detected.get(name)
+        if v:
+            return str(v)
+    v = intake.get(name)
+    return str(v) if v else None
 
-    # 3-4. Markdown → parsed JSON → wrapped section XML.
-    hwpx_runner.md_parser(md_path, parsed_json_path)
-    hwpx_runner.xml_writer(
-        parsed_json_path,
-        section_xml_path,
-        style_config_path=styles_json_path,
-        wrap_section=True,
+
+def _patch_org_chart_sentinels(
+    doc: "proposal_document.ProposalDocument",
+    company: "proposal_data.CompanyData",
+    tmp_dir: Path,
+) -> None:
+    """Rewrite ``<org_chart>`` / ``<task_org_chart>`` ImageBlock paths in place.
+
+    Renders the org-chart PNG once via ``chart_render`` and swaps any
+    ``ImageBlock.path == "<org_chart>"`` sentinel for the rendered tmp file
+    path. The writer (pdf / docx / hwpx) then ``add_picture``s the real PNG.
+
+    A failure to render is non-fatal: the sentinel stays as-is, and the
+    writers either skip the image or fall back to a placeholder line.
+    Logging captures the cause so a malformed company.yaml org_chart tree
+    surfaces in the operator's logs without crashing the pipeline.
+    """
+    if company.org_chart is None:
+        return
+    try:
+        org_chart_path = tmp_dir / "company_org_chart.png"
+        chart_render.render_org_chart_png(company.org_chart, org_chart_path)
+    except Exception as exc:  # noqa: BLE001  — chart_render uses Pillow + custom font
+        _log.warning("조직도 PNG 렌더링 실패 — 본문에서 조직도 이미지를 건너뜁니다: %s", exc)
+        return
+
+    sentinel_str = "<org_chart>"
+    for chapter in doc.chapters:
+        for block in chapter.blocks:
+            if isinstance(block, proposal_document.ImageBlock) and block.path == sentinel_str:
+                block.path = str(org_chart_path)
+
+
+def _compose_via_document(
+    proposal_final_md: str,
+    intake: dict,
+    ctx,
+    format: str,
+) -> Path:
+    """Run the ProposalDocument compose for one of pdf / docx / hwpx / hwp.
+
+    1. Load config (company / client / schedule) with graceful fallback.
+    2. Build the format-agnostic ``ProposalDocument``.
+    3. Pre-resolve the ``<org_chart>`` sentinel to a real PNG path.
+    4. Dispatch to the appropriate writer's ``build_document``.
+
+    Returns the resolved output file path.
+    """
+    company = proposal_data.load_company()
+    agency = _detected_field(intake, "client") or _detected_field(intake, "agency") or ""
+    client = proposal_data.load_client(agency)
+    schedule = proposal_data.load_schedule_template()
+
+    doc = proposal_document.build_document(
+        proposal_final_md,
+        intake,
+        company,
+        client,
+        schedule,
     )
 
-    # 5. Assemble the final .hwpx (base template + generated section body).
-    hwpx_runner.build(
-        section_xml_path=section_xml_path,
-        output_path=hwpx_path,
+    # tmp_dir is intentionally NOT cleaned up mid-compose — the writers may
+    # still hold open file handles to the rendered PNG. The OS reaps the
+    # directory after process exit (TemporaryDirectory would race against
+    # docx.Document.save / fpdf.output / hwpx subprocess image_embed).
+    tmp_dir = Path(tempfile.mkdtemp(prefix="kimbiseo_proposal_"))
+    _patch_org_chart_sentinels(doc, company, tmp_dir)
+
+    output_dir = _resolve_output_dir(ctx)
+    if format == "docx":
+        out_path = output_dir / "proposal.docx"
+        return docx_writer.build_document(doc, out_path)
+    if format in ("hwpx", "hwp"):
+        out_path = output_dir / "proposal.hwpx"
+        return hwpx_runner.build_document(
+            doc, out_path, company_org_chart=company.org_chart
+        )
+    # default → pdf
+    out_path = output_dir / "proposal.pdf"
+    return pdf_writer.build_document(
+        doc, out_path, company_org_chart=company.org_chart
     )
-    return hwpx_path
-
-
-# ---------------------------------------------------------------------------
-# Step 9b: DOCX compose via docx_writer
-# ---------------------------------------------------------------------------
-
-
-def _compose_docx(proposal_md: str, ctx) -> Path:
-    """Write proposal markdown to a .docx file using docx_writer."""
-    if isinstance(ctx, dict):
-        _out = ctx.get("output_dir")
-    else:
-        _out = getattr(ctx, "output_dir", None)
-    output_dir = Path(_out or tempfile.gettempdir())
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    docx_path = output_dir / "proposal.docx"
-    docx_writer.build(proposal_md, docx_path, title="제안서")
-    return docx_path
-
-
-# ---------------------------------------------------------------------------
-# Step 9c: PDF compose via pdf_writer
-# ---------------------------------------------------------------------------
-
-
-def _compose_pdf(proposal_md: str, ctx) -> Path:
-    """Write proposal markdown to a .pdf file using pdf_writer (fpdf2)."""
-    if isinstance(ctx, dict):
-        _out = ctx.get("output_dir")
-    else:
-        _out = getattr(ctx, "output_dir", None)
-    output_dir = Path(_out or tempfile.gettempdir())
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    pdf_path = output_dir / "proposal.pdf"
-    pdf_writer.build(proposal_md, pdf_path, title="제안서")
-    return pdf_path
 
 
 # ---------------------------------------------------------------------------
@@ -889,12 +925,7 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     t6 = time.perf_counter()
     budget.start("compose")
 
-    if format == "docx":
-        output_file = _compose_docx(proposal_final_md, ctx)
-    elif format == "pdf":
-        output_file = _compose_pdf(proposal_final_md, ctx)
-    else:
-        output_file = _compose_hwpx(proposal_final_md, ctx)
+    output_file = _compose_via_document(proposal_final_md, intake, ctx, format)
 
     budget.check("compose")
     _check_cancel()  # phase boundary: after document build

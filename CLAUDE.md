@@ -34,9 +34,20 @@ Always use `.venv/Scripts/python.exe` (Windows). The project ships `requirements
 - **Project KB**: [services/projects.py](services/projects.py) — `create_project_page` auto-runs after every successful `compose_hwp_draft`; `query_projects` exposed as `notion_query_projects` tool for retrieving past project context. Gated on `NOTION_PROJECTS_DB_ID` env var (no-op when unset).
 - **Figma write delegation**: [services/claude_code_delegate.py](services/claude_code_delegate.py) — spawns `claude --print --output-format json` subprocess to perform Figma writes via the user's Claude Code MCP auth (avoids needing a separate Figma MCP OAuth token). Gated on `KIMBISEO_ENABLE_CC_DELEGATE=1`.
 
-## Proposal output quality — target spec (planned, not yet built)
+## Proposal output quality — implemented (Phases 1-5)
 
-[docs/proposal_quality_upgrade.md](docs/proposal_quality_upgrade.md) — Gold-Standard upgrade spec for RFP→proposal output: strip `[src: ...]` citation tokens from the client copy, formal Korean public-RFP structure (표지/제출문/목차/Chapter 01–03 dividers), 정형 표·조직도·간트차트 blocks, `n → Ÿ → -` bullet hierarchy, `- N -` page numbers. **Consult before changing proposal composition/formatting** — `compose_hwpx_draft`, [services/propose_pipeline.py](services/propose_pipeline.py), [services/pdf_writer.py](services/pdf_writer.py), [services/hwpx_runner.py](services/hwpx_runner.py), bundled [skills/propose/](skills/propose/). Status: roadmap — current pipeline still emits `[src: ...]` tokens and lacks the formal structure.
+[.omc/plans/proposal-quality-upgrade.md](.omc/plans/proposal-quality-upgrade.md) — Gold-Standard upgrade for RFP→proposal output: `[src: ...]` tokens stripped from client copy, formal Korean public-RFP structure (표지/제출문/목차/Chapter 01–03 dividers), 정형 표·조직도·간트차트 blocks, `n → Ÿ → -` bullet hierarchy, `- N -` page numbers. **Consult before changing proposal composition/formatting** — affected modules below.
+
+Pipeline shape (step 8 of `compose_hwp_draft`):
+1. [services/proposal_finalize.py](services/proposal_finalize.py) — strips `[src: ...]` tokens and rewrites `(... · TBD)` markers; raises `ProposalFinalizeError` on unresolved P0 TBDs (예산/가격/규모).
+2. [services/proposal_data.py](services/proposal_data.py) — loads `config/{company,clients,schedule_template}.yaml` into dataclasses; renders 정형 표 (일반현황 / 경영상태 / 투입인력 / 유사용역 실적 / 간트차트).
+3. [services/proposal_document.py](services/proposal_document.py) — `build_document()` assembles a format-agnostic `ProposalDocument` (cover, 제출문, TOC, 3 chapters, footer). LLM markdown routes to chapters via `<!-- ch:N -->` HTML comment tags; untagged content lands in Ch03.
+4. [services/chart_render.py](services/chart_render.py) — Pillow-drawn 조직도 / 과업 수행조직도 PNGs (~800px) using `services.fonts.resolve_korean_fonts()` for Hangul glyphs.
+5. Writers — `pdf_writer.build_document`, `docx_writer.build_document`, `hwpx_runner.build_document` consume `ProposalDocument` directly. The HWPX writer has a *hybrid* path with partial-build fallback (body-only) when the structural subprocess chain fails. Page-number `header.xml` is deferred — current HWPX emits page-number text in divider paragraphs only.
+
+Config dir resolution: [config/](config/) by default, overridable via `KIMBISEO_PROPOSAL_CONFIG_DIR`. Missing fields degrade to `[확인 필요]` with a warning instead of crashing.
+
+E2E coverage: [tests/integration/test_proposal_quality_e2e.py](tests/integration/test_proposal_quality_e2e.py) — pdf/docx/hwpx each round-trip through real writers and assert §4 DoD (no `[src:`, no `TBD`, Korean encoding intact, Malgun Gothic font, format-valid).
 
 ## Conventions
 
@@ -129,6 +140,7 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 | `KIMBISEO_DRAFTS_PARENT_PAGE_ID` | needed when KB backup on | Notion page ID that receives draft backups |
 | `NOTION_PROJECTS_DB_ID` | optional | Database ID for the 프로젝트 KB; when set, every draft auto-creates a row |
 | `NOTION_PROJECTS_PARENT_PAGE_ID` | used by `scripts/setup_projects_db.py` | Parent page under which the bootstrap script creates the 프로젝트 DB |
+| `KIMBISEO_PROPOSAL_CONFIG_DIR` | optional, default `<repo_root>/config/` | Override config dir for `proposal_data` (company.yaml, clients.yaml, schedule_template.yaml) — used to switch TheKIE-side data without touching the bundled config |
 | `FIGMA_ACCESS_TOKEN` | optional | Enables `figma_get_*` REST read tools |
 | `FIGMA_MCP_TOKEN` | optional | Enables beta MCP write path; currently broken (token rejected) → graceful fallback to REST |
 | `FIGMA_MCP_URL` | optional, default `https://mcp.figma.com/mcp` | Override for self-hosted / beta MCP |

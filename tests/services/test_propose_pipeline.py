@@ -50,7 +50,6 @@ from services.propose_pipeline import (
     _extract_rfp_structure,
     _check_gap_fields,
     _lint_and_retry,
-    _compose_hwpx,
     _build_summary,
     _post_progress,
 )
@@ -562,67 +561,14 @@ class TestCitationLintRetry:
 
 
 # ---------------------------------------------------------------------------
-# Test 7: test_hwpx_compose_chains_md_parser_xml_writer_build
+# Test 7: hwpx compose chain
+#
+# Superseded in Phase 5 by the ProposalDocument pipeline. Step 8 now goes
+# through ``_compose_via_document`` → ``hwpx_runner.build_document`` directly;
+# the legacy md_parser → xml_writer → build chain is internal to
+# ``hwpx_runner.build_document``'s full / partial-build paths and tested by
+# ``tests/services/test_hwpx_runner.py`` instead.
 # ---------------------------------------------------------------------------
-
-class TestHwpxComposeChain:
-    def test_compose_chains_md_parser_xml_writer_build(self, tmp_path):
-        """_compose_hwpx chains build(base) → analyze_template → md_parser →
-        xml_writer(wrap_section) → build(section) with correct args."""
-        mock_runner = MagicMock()
-        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
-        mock_runner.analyze_template.return_value = tmp_path / "_styles.json"
-        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
-        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
-
-        ctx = {"budget": _make_budget(), "output_dir": str(tmp_path)}
-
-        with patch("services.propose_pipeline.hwpx_runner", mock_runner):
-            _compose_hwpx("# 제안서\n내용", ctx)
-
-        # md_parser called with (md_path, parsed_json_path)
-        mock_runner.md_parser.assert_called_once()
-        md_call_args = mock_runner.md_parser.call_args[0]
-        assert str(md_call_args[0]).endswith("proposal.md")
-        assert str(md_call_args[1]).endswith("proposal_parsed.json")
-
-        # analyze_template called once to produce the style map xml_writer needs
-        mock_runner.analyze_template.assert_called_once()
-
-        # xml_writer called once with wrap_section=True and a style config
-        mock_runner.xml_writer.assert_called_once()
-        xml_args = mock_runner.xml_writer.call_args
-        assert str(xml_args[0][1]).endswith("proposal_section.xml")
-        assert xml_args.kwargs.get("wrap_section") is True
-        assert xml_args.kwargs.get("style_config_path") is not None
-
-        # build called TWICE: bare base template first, then final assembly
-        assert mock_runner.build.call_count == 2
-        first_build, final_build = mock_runner.build.call_args_list
-        # build #1: base template only — no section override, no template overlay
-        assert first_build.kwargs.get("section_xml_path") is None
-        assert first_build.kwargs.get("template") is None
-        # build #2: final assembly with the generated section body
-        assert final_build.kwargs.get("section_xml_path") is not None
-        assert str(final_build.kwargs["output_path"]).endswith("proposal.hwpx")
-        # base template is used directly — never "proposal" (not a valid choice)
-        assert final_build.kwargs.get("template") is None
-
-    def test_compose_writes_proposal_md(self, tmp_path):
-        """_compose_hwpx writes proposal.md to output_dir before calling md_parser."""
-        mock_runner = MagicMock()
-        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
-        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
-        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
-
-        ctx = {"budget": _make_budget(), "output_dir": str(tmp_path)}
-        proposal_content = "# 제안서\n\n이것은 테스트 제안서입니다."
-
-        with patch("services.propose_pipeline.hwpx_runner", mock_runner):
-            _compose_hwpx(proposal_content, ctx)
-
-        written = (tmp_path / "proposal.md").read_text(encoding="utf-8")
-        assert written == proposal_content
 
 
 # ---------------------------------------------------------------------------
@@ -725,9 +671,7 @@ class TestCtxPropagates:
         lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
 
         mock_runner = MagicMock()
-        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
-        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
-        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
+        mock_runner.build_document.return_value = tmp_path / "proposal.hwpx"
 
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
@@ -1006,9 +950,10 @@ class TestFormatSelection:
         empty_proc = _ok_proc(stdout=json.dumps({"text": "parsed"}))
         lint_proc = _ok_proc(stdout=json.dumps({"unsourced_ratio": 0.0}))
         mock_runner = MagicMock()
-        mock_runner.md_parser.return_value = tmp_path / "proposal_parsed.json"
-        mock_runner.xml_writer.return_value = tmp_path / "proposal_section.xml"
-        mock_runner.build.return_value = tmp_path / "proposal.hwpx"
+        # build_document is the Phase-5 entry point; build/md_parser/xml_writer
+        # are now internal to hwpx_runner.build_document and not directly
+        # invoked by the pipeline.
+        mock_runner.build_document.return_value = tmp_path / "proposal.hwpx"
         return mock_client, empty_proc, lint_proc, mock_runner
 
     def test_default_format_is_pdf(self, tmp_path):
@@ -1030,12 +975,12 @@ class TestFormatSelection:
                  patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
                  patch("services.propose_pipeline.hwpx_runner", mock_runner), \
                  patch("services.propose_pipeline.pdf_writer") as mock_pw:
-                mock_pw.build.return_value = mock_pdf_path
+                mock_pw.build_document.return_value = mock_pdf_path
                 result = compose_hwp_draft(intake, ctx=ctx)
 
-        # pdf_writer.build must have been called; hwpx_runner.build must NOT
-        mock_pw.build.assert_called_once()
-        mock_runner.build.assert_not_called()
+        # pdf_writer.build_document must have been called; hwpx_runner.build_document must NOT
+        mock_pw.build_document.assert_called_once()
+        mock_runner.build_document.assert_not_called()
         assert "output_path" in result
         assert result["output_path"].endswith(".pdf")
 
@@ -1065,11 +1010,21 @@ class TestFormatSelection:
                  patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
                  patch("services.propose_pipeline.hwpx_runner", mock_runner), \
                  patch("services.propose_pipeline.pdf_writer") as mock_pw:
-                mock_pw.build.return_value = mock_pdf_path
+                mock_pw.build_document.return_value = mock_pdf_path
                 compose_hwp_draft(intake, ctx=ctx)
 
-        # pdf_writer.build received the FINALIZED markdown — tokens + TBD gone.
-        composed_md = mock_pw.build.call_args[0][0]
+        # pdf_writer.build_document received a ProposalDocument built from the
+        # FINALIZED markdown — flatten back to plain text and verify tokens are gone.
+        doc_arg = mock_pw.build_document.call_args[0][0]
+        from services.proposal_document import ParagraphBlock, HeadingBlock, TableBlock
+        all_text_parts: list[str] = []
+        for ch in doc_arg.chapters:
+            for blk in ch.blocks:
+                if isinstance(blk, (ParagraphBlock, HeadingBlock)):
+                    all_text_parts.append(blk.text)
+                elif isinstance(blk, TableBlock):
+                    all_text_parts.append(blk.markdown)
+        composed_md = "\n".join(all_text_parts)
         assert "[src:" not in composed_md
         assert "TBD" not in composed_md
         assert "현장 실사 결과를 반영하여 최종 산정 예정" in composed_md  # TBD converted
@@ -1088,15 +1043,13 @@ class TestFormatSelection:
                  patch("services.propose_pipeline.hwpx_runner", mock_runner):
                 result = compose_hwp_draft(intake, ctx=ctx, format="hwp")
 
-        # hwpx_runner.build must still have been called (hwp is an alias for
-        # hwpx — routes through hwpx_runner, not docx_writer/pdf_writer).
-        # _compose_hwpx calls build() twice: a bare base template, then the
-        # final assembly.
-        assert mock_runner.build.call_count == 2
+        # hwpx_runner.build_document must have been called exactly once (hwp
+        # is an alias for hwpx — routes through hwpx_runner, not docx/pdf).
+        mock_runner.build_document.assert_called_once()
         assert "hwpx_path" in result
 
     def test_format_docx_calls_docx_writer(self, tmp_path):
-        """format='docx' calls docx_writer.build and does NOT call hwpx_runner.build."""
+        """format='docx' calls docx_writer.build_document and not hwpx_runner.build_document."""
         intake = _full_intake()
         ctx = _make_ctx(tmp_path)
         mock_client, empty_proc, lint_proc, mock_runner = self._make_full_mocks(tmp_path)
@@ -1110,12 +1063,12 @@ class TestFormatSelection:
                  patch("services.propose_pipeline._read_reference_prompt", return_value=""), \
                  patch("services.propose_pipeline.hwpx_runner", mock_runner), \
                  patch("services.propose_pipeline.docx_writer") as mock_dw:
-                mock_dw.build.return_value = mock_docx_path
+                mock_dw.build_document.return_value = mock_docx_path
                 result = compose_hwp_draft(intake, ctx=ctx, format="docx")
 
-        # docx_writer.build must have been called; hwpx_runner.build must NOT
-        mock_dw.build.assert_called_once()
-        mock_runner.build.assert_not_called()
+        # docx_writer.build_document must have been called; hwpx_runner.build_document must NOT
+        mock_dw.build_document.assert_called_once()
+        mock_runner.build_document.assert_not_called()
         assert "output_path" in result
         assert result["output_path"].endswith(".docx")
 
@@ -1157,10 +1110,10 @@ class TestFormatSelection:
         """format='pdf' must NOT raise the unsupported-format ValueError."""
         intake = _full_intake()
         ctx = _make_ctx(tmp_path)
-        # We only assert the format gate passes — patch _compose_pdf so we
-        # don't run the whole 9-step pipeline just to check the guard.
-        with patch("services.propose_pipeline._compose_pdf",
-                   return_value=tmp_path / "proposal.pdf") as mock_pdf:
+        # We only assert the format gate passes — patch _compose_via_document
+        # so we don't run the whole 9-step pipeline just to check the guard.
+        with patch("services.propose_pipeline._compose_via_document",
+                   return_value=tmp_path / "proposal.pdf") as _mock_compose:
             try:
                 compose_hwp_draft(intake, ctx=ctx, format="pdf")
             except ValueError as e:
@@ -1168,5 +1121,5 @@ class TestFormatSelection:
                     pytest.fail("format='pdf' was wrongly rejected as unsupported")
             except Exception:
                 pass  # other pipeline errors are fine — we only test the gate
-        # _compose_pdf may or may not be reached depending on earlier phases,
+        # _compose_via_document may or may not be reached depending on earlier phases,
         # but the format gate itself must not have raised.

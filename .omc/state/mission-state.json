@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-05-15T09:53:40.484Z",
+  "updatedAt": "2026-05-15T10:08:46.376Z",
   "missions": [
     {
       "id": "session:4ea43a36-f27e-4fd6-a9ae-a047e46979e8:none",
@@ -817,15 +817,15 @@
       "name": "none",
       "objective": "Session mission",
       "createdAt": "2026-05-15T04:50:52.644Z",
-      "updatedAt": "2026-05-15T09:53:40.484Z",
+      "updatedAt": "2026-05-15T10:08:46.376Z",
       "status": "running",
-      "workerCount": 21,
+      "workerCount": 25,
       "taskCounts": {
-        "total": 21,
+        "total": 25,
         "pending": 0,
         "blocked": 0,
-        "inProgress": 6,
-        "completed": 15,
+        "inProgress": 4,
+        "completed": 21,
         "failed": 0
       },
       "agents": [
@@ -1023,47 +1023,103 @@
           "name": "architect:afbbbb2",
           "role": "architect",
           "ownership": "afbbbb2e77f64cffd",
-          "status": "running",
+          "status": "done",
           "currentStep": null,
-          "latestUpdate": null,
+          "latestUpdate": "completed",
           "completedSummary": null,
-          "updatedAt": "2026-05-15T09:53:18.990Z"
+          "updatedAt": "2026-05-15T09:54:11.926Z"
         },
         {
           "name": "phase-5-integration:a5c0a27",
           "role": "phase-5-integration",
           "ownership": "a5c0a27ea57274ea4",
-          "status": "running",
+          "status": "done",
           "currentStep": null,
-          "latestUpdate": null,
+          "latestUpdate": "completed",
           "completedSummary": null,
-          "updatedAt": "2026-05-15T09:53:40.484Z"
+          "updatedAt": "2026-05-15T10:08:46.376Z"
+        },
+        {
+          "name": "critic:a22d120",
+          "role": "critic",
+          "ownership": "a22d1207d606f5510",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:55:26.949Z"
+        },
+        {
+          "name": "phase-4a-pdf-2:ae5bb56",
+          "role": "phase-4a-pdf-2",
+          "ownership": "ae5bb56b7051c5325",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T10:00:04.054Z"
+        },
+        {
+          "name": "phase-4a-pdf:af6aa23",
+          "role": "phase-4a-pdf",
+          "ownership": "af6aa232b2143fcc4",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T09:58:15.218Z"
+        },
+        {
+          "name": "phase-4a-pdf-2:a472aac",
+          "role": "phase-4a-pdf-2",
+          "ownership": "a472aac8dec8e07d9",
+          "status": "done",
+          "currentStep": null,
+          "latestUpdate": "completed",
+          "completedSummary": null,
+          "updatedAt": "2026-05-15T10:00:57.707Z"
         }
       ],
       "timeline": [
         {
-          "id": "session-stop:a0cf2b23cbf0242d9:2026-05-15T09:52:18.184Z",
-          "at": "2026-05-15T09:52:18.184Z",
+          "id": "session-stop:af6aa232b2143fcc4:2026-05-15T09:58:15.218Z",
+          "at": "2026-05-15T09:58:15.218Z",
           "kind": "completion",
-          "agent": "planner:a0cf2b2",
+          "agent": "phase-4a-pdf:af6aa23",
           "detail": "completed",
-          "sourceKey": "session-stop:a0cf2b23cbf0242d9"
+          "sourceKey": "session-stop:af6aa232b2143fcc4"
         },
         {
-          "id": "session-start:afbbbb2e77f64cffd:2026-05-15T09:53:18.990Z",
-          "at": "2026-05-15T09:53:18.990Z",
-          "kind": "update",
-          "agent": "architect:afbbbb2",
-          "detail": "started architect:afbbbb2",
-          "sourceKey": "session-start:afbbbb2e77f64cffd"
+          "id": "session-stop:ae5bb56b7051c5325:2026-05-15T10:00:04.054Z",
+          "at": "2026-05-15T10:00:04.054Z",
+          "kind": "completion",
+          "agent": "phase-4a-pdf-2:ae5bb56",
+          "detail": "completed",
+          "sourceKey": "session-stop:ae5bb56b7051c5325"
         },
         {
-          "id": "session-start:a5c0a27ea57274ea4:2026-05-15T09:53:40.484Z",
-          "at": "2026-05-15T09:53:40.484Z",
+          "id": "session-start:a472aac8dec8e07d9:2026-05-15T10:00:47.445Z",
+          "at": "2026-05-15T10:00:47.445Z",
           "kind": "update",
+          "agent": "phase-4a-pdf-2:a472aac",
+          "detail": "started phase-4a-pdf-2:a472aac",
+          "sourceKey": "session-start:a472aac8dec8e07d9"
+        },
+        {
+          "id": "session-stop:a472aac8dec8e07d9:2026-05-15T10:00:57.707Z",
+          "at": "2026-05-15T10:00:57.707Z",
+          "kind": "completion",
+          "agent": "phase-4a-pdf-2:a472aac",
+          "detail": "completed",
+          "sourceKey": "session-stop:a472aac8dec8e07d9"
+        },
+        {
+          "id": "session-stop:a5c0a27ea57274ea4:2026-05-15T10:08:46.376Z",
+          "at": "2026-05-15T10:08:46.376Z",
+          "kind": "completion",
           "agent": "phase-5-integration:a5c0a27",
-          "detail": "started phase-5-integration:a5c0a27",
-          "sourceKey": "session-start:a5c0a27ea57274ea4"
+          "detail": "completed",
+          "sourceKey": "session-stop:a5c0a27ea57274ea4"
         }
       ]
     }

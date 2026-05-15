@@ -1,0 +1,11 @@
+{
+  "tests_ran": true,
+  "tests_passed": true,
+  "files_touched": [
+    "services/pdf_writer.py",
+    "tests/services/test_pdf_writer_build_document.py"
+  ],
+  "failures": [],
+  "tests_added": 20,
+  "build_document_signature": "build_document(doc: ProposalDocument, output_path: Path, *, company_org_chart=None) -> Path"
+}

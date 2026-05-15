@@ -179,6 +179,5 @@ Schema-name vs underlying-function-name aliases (`compose_hwpx_draft` → `compo
 Tracked in memory under `kimbiseo-rfp-hwp-pipeline-shipped`. Not blocking but worth picking up:
 
 1. Prompt-injection containment marker on tool_result content (Slack history / web search results reach Claude as data; no `[UNTRUSTED CONTENT]` wrapper today).
-2. `services/web_search.py:97-106` — broken exception re-raise drops original message and clears chain.
-3. `services/web_search.py:118-120` — `encrypted_content` used as opaque snippet fallback.
-4. `services/propose_pipeline.py:606-611` — dead-code canonical fallback (assignment before unconditional raise).
+2. `services/web_search.py:118-120` — `encrypted_content` used as opaque snippet fallback.
+3. HWPX page-number `header.xml` injection — currently emitted as text inside divider paragraphs (`services/hwpx_runner.py::_build_page_number_header_xml` raises `NotImplementedError`); a true `<hh:masterPage>` field is a follow-up to the Phase 5 ProposalDocument pipeline.

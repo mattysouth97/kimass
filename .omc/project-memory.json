@@ -19,7 +19,7 @@
   },
   "build": {
     "buildCommand": null,
-    "testCommand": "cd \"c:/Users/Nam/Slack-App_v2\" && echo \"=== Phase 4c implementation surface ===\" && grep -n \"def build_document\\|def image_embed\\|fallback\\|WARNING\\|partial.build\\|cover_xml\\|divider_xml\\|header.xml\" services/hwpx_runner.py | head -25 && echo \"\" && echo \"=== Phase 4c targeted tests ===\" && .venv/Scripts/python.exe -m pytest tests/services/test_hwpx_runner.py tests/services/test_hwpx_runner_build_document.py -q 2>&1 | tail -25 && echo \"\" && echo \"=== FULL SUITE (independent verification of all 3 Phase 4) ===\" && .venv/Scripts/python.exe -m pytest -q 2>&1 | tail -15",
+    "testCommand": "cd \"c:/Users/Nam/Slack-App_v2\" && echo \"=== pytest with short tracebacks ===\" && .venv/Scripts/python.exe -m pytest --tb=short 2>&1 | tail -40",
     "lintCommand": null,
     "devCommand": null,
     "scripts": {}
@@ -165,20 +165,26 @@
   "hotPaths": [
     {
       "path": "services\\propose_pipeline.py",
-      "accessCount": 30,
-      "lastAccessed": 1778838039410,
+      "accessCount": 39,
+      "lastAccessed": 1778839588474,
+      "type": "file"
+    },
+    {
+      "path": "tests\\services\\test_propose_pipeline.py",
+      "accessCount": 22,
+      "lastAccessed": 1778839177495,
+      "type": "directory"
+    },
+    {
+      "path": "services\\pdf_writer.py",
+      "accessCount": 17,
+      "lastAccessed": 1778839048256,
       "type": "file"
     },
     {
       "path": "services\\proposal_finalize.py",
-      "accessCount": 15,
-      "lastAccessed": 1778837490417,
-      "type": "file"
-    },
-    {
-      "path": "services\\pdf_writer.py",
-      "accessCount": 15,
-      "lastAccessed": 1778838065262,
+      "accessCount": 16,
+      "lastAccessed": 1778839261322,
       "type": "file"
     },
     {
@@ -206,9 +212,21 @@
       "type": "directory"
     },
     {
-      "path": "tests\\services\\test_propose_pipeline.py",
+      "path": "services\\hwpx_runner.py",
       "accessCount": 9,
-      "lastAccessed": 1778820745286,
+      "lastAccessed": 1778839241899,
+      "type": "file"
+    },
+    {
+      "path": "services\\docx_writer.py",
+      "accessCount": 9,
+      "lastAccessed": 1778839267239,
+      "type": "file"
+    },
+    {
+      "path": "services",
+      "accessCount": 7,
+      "lastAccessed": 1778839254079,
       "type": "directory"
     },
     {
@@ -218,15 +236,9 @@
       "type": "file"
     },
     {
-      "path": "services\\docx_writer.py",
+      "path": "CLAUDE.md",
       "accessCount": 6,
-      "lastAccessed": 1778838090952,
-      "type": "file"
-    },
-    {
-      "path": "services\\hwpx_runner.py",
-      "accessCount": 6,
-      "lastAccessed": 1778838190164,
+      "lastAccessed": 1778839556045,
       "type": "file"
     },
     {
@@ -248,15 +260,9 @@
       "type": "file"
     },
     {
-      "path": "services",
+      "path": "context.md",
       "accessCount": 4,
-      "lastAccessed": 1778838032873,
-      "type": "directory"
-    },
-    {
-      "path": "CLAUDE.md",
-      "accessCount": 3,
-      "lastAccessed": 1778778987701,
+      "lastAccessed": 1778839605013,
       "type": "file"
     },
     {
@@ -267,8 +273,8 @@
     },
     {
       "path": "services\\run_context.py",
-      "accessCount": 2,
-      "lastAccessed": 1778783280492,
+      "accessCount": 3,
+      "lastAccessed": 1778839349978,
       "type": "file"
     },
     {
@@ -302,6 +308,12 @@
       "type": "file"
     },
     {
+      "path": "tests\\integration\\test_rfp_to_hwp_e2e.py",
+      "accessCount": 2,
+      "lastAccessed": 1778838866041,
+      "type": "file"
+    },
+    {
       "path": "skills\\propose",
       "accessCount": 1,
       "lastAccessed": 1778779305407,
@@ -329,12 +341,6 @@
       "path": "skills\\hwpx-core\\SKILL.md",
       "accessCount": 1,
       "lastAccessed": 1778779333785,
-      "type": "file"
-    },
-    {
-      "path": "context.md",
-      "accessCount": 1,
-      "lastAccessed": 1778783158811,
       "type": "file"
     },
     {
@@ -401,12 +407,6 @@
       "path": "tests\\services\\test_rfp_extract.py",
       "accessCount": 1,
       "lastAccessed": 1778783284679,
-      "type": "file"
-    },
-    {
-      "path": "tests\\integration\\test_rfp_to_hwp_e2e.py",
-      "accessCount": 1,
-      "lastAccessed": 1778783293499,
       "type": "file"
     },
     {
