@@ -303,6 +303,7 @@ def run(
     channel_id: str | None = None,
     slack_client=None,
     store: ThreadStateStore | None = None,
+    user_id: str = "",
 ) -> str:
     """Handle one user message in the given Slack thread.
 
@@ -315,6 +316,7 @@ def run(
         channel_id: Slack channel ID; required for channel-aware tools.
         slack_client: slack_sdk.WebClient instance; required for channel-aware tools.
         store: ThreadStateStore to use; defaults to the module-level STORE singleton.
+        user_id: Slack user ID of the message author; used for KMS attribution.
     """
     run_started = time.perf_counter()
     _log.info(f"agent.run START thread={thread_ts[:10]}… text={user_text[:60]!r}")
@@ -329,6 +331,7 @@ def run(
         channel_id=channel_id,
         slack_client=slack_client,
         budget=RunBudget(),
+        user_id=user_id,
     )
     dispatch = _build_dispatch(ctx)
 

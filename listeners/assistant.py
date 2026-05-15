@@ -22,6 +22,24 @@ from services.thread_state import STORE
 logger = logging.getLogger(__name__)
 
 _MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+
+
+def _deliver_response(*, response, say, client, channel, thread_ts):
+    """Route the agent's response to Slack based on its shape.
+
+    - list[dict] (non-empty) → Block Kit payload, send via client.chat_postMessage(blocks=...)
+    - str        → mrkdwn, send via say(text=...)
+    - other      → fallback: coerce to str, send via say
+    """
+    # Block Kit: non-empty list of dicts
+    if isinstance(response, list) and response and isinstance(response[0], dict):
+        client.chat_postMessage(channel=channel, thread_ts=thread_ts, blocks=response)
+        return
+    if isinstance(response, str):
+        say(response)
+        return
+    # Defensive fallback for unexpected types
+    say(str(response))
 _ALLOWED_HOSTS = {"files.slack.com"}
 
 # Supported RFP file extensions (extension is the deciding signal, not MIME)
@@ -320,18 +338,27 @@ def register_assistant(app):
             # as "still working", not "crashed". agent_run itself never returns
             # an empty string anymore (it explains iteration-cap / empty-response
             # cases), so the `or` fallback is belt-and-suspenders only.
+            channel_id = payload.get("channel") or context.get("channel_id")
+            user_id = payload.get("user", "")
             answer = run_with_heartbeat(
                 say,
                 lambda: agent_run(
                     user_text=user_text,
                     thread_ts=thread_ts,
-                    channel_id=payload.get("channel") or context.get("channel_id"),  # payload primary; Bolt's assistant context lacks channel_id on these events
+                    channel_id=channel_id,  # payload primary; Bolt's assistant context lacks channel_id on these events
                     slack_client=client,
+                    user_id=user_id,
                 ),
             )
             if answer == BLOCKS_POSTED_SENTINEL:
                 return  # blocks already posted to the thread
-            say(answer or "응답을 생성하지 못했습니다.")
+            _deliver_response(
+                response=answer or "응답을 생성하지 못했습니다.",
+                say=say,
+                client=client,
+                channel=channel_id,
+                thread_ts=thread_ts,
+            )
         except Exception as e:
             logger.exception(f"user_message 핸들러 오류: {e}")
             say("죄송합니다, 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.")
