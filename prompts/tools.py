@@ -365,6 +365,97 @@ _RFP_TOOLS = [
     },
 ]
 
+_KMS_TOOLS = [
+    {
+        "name": "deep_research",
+        "description": (
+            "특정 주제에 대해 다단계 심층 조사를 실행합니다. "
+            "4단계 (광범위 검색 → 핵심 소스 심층 조사 → 종합 분석 → KMS 기록) "
+            "로 진행되며, 단계별 진행 상황이 Slack 스레드에 표시됩니다. "
+            "전체 약 3~5분 소요. 결과는 raw 형식으로 KMS에 자동 저장됩니다 "
+            "(KMS의 KMSLinter/PageReviser가 비동기로 요약·태그를 추가합니다). "
+            "tier='deep'은 KMS도 cross-reference하고, tier='normal'은 web만 조사합니다."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "조사 주제 (한국어 권장)."},
+                "tier": {
+                    "type": "string",
+                    "enum": ["normal", "deep"],
+                    "description": "조사 깊이. 기본 'deep'. 'normal'은 짧은 일반 조사.",
+                    "default": "deep",
+                },
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "kms_record_slack_thread",
+        "description": (
+            "Slack 스레드를 raw 구조로 KMS에 기록합니다. "
+            "사용자가 명시적으로 특정 스레드를 캡처하라고 요청할 때만 호출하세요. "
+            "본문은 # Context + # Transcript 형식으로 자동 포맷됩니다. "
+            "AI Summary와 Tags 필드는 비워두며 KMSLinter가 비동기로 채웁니다."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "KMS 페이지 제목 (e.g. '[Slack] 회의 요약')."},
+                "original_link": {"type": "string", "description": "원본 Slack 스레드 deep link."},
+            },
+            "required": ["name", "original_link"],
+        },
+    },
+    {
+        "name": "kms_record_research_session",
+        "description": (
+            "조사 세션 결과를 raw 구조로 KMS에 기록합니다. "
+            "주로 deep_research 내부에서 자동 호출되며, "
+            "Claude가 직접 호출할 일은 거의 없습니다."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "KMS 페이지 제목."},
+                "query": {"type": "string", "description": "조사 주제."},
+            },
+            "required": ["name", "query"],
+        },
+    },
+    {
+        "name": "kms_query",
+        "description": (
+            "KMS의 페이지를 제목 부분 일치로 검색합니다. "
+            "KIMBISEO_KMS_PRIMARY=1이 설정된 경우, 답변 전에 먼저 호출하여 "
+            "기존 페이지를 확인하세요. 기본은 web-first지만 deep_research의 "
+            "Round 2.5에서 자동 cross-reference에 사용됩니다."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "filter_text": {"type": "string", "description": "검색어 (페이지 제목 부분 일치)."},
+                "limit": {"type": "integer", "description": "최대 결과 수 (기본 5).", "default": 5},
+            },
+            "required": ["filter_text"],
+        },
+    },
+    {
+        "name": "kms_find_page",
+        "description": (
+            "KMS에서 토픽명 부분 일치로 단일 페이지를 찾습니다. "
+            "여러 결과 중 첫 번째를 반환합니다. None이면 일치하는 페이지가 없습니다."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name_query": {"type": "string", "description": "찾을 페이지 제목 키워드."},
+            },
+            "required": ["name_query"],
+        },
+    },
+]
+
 _rfp_autonomous = os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1"
 _rfp_writer = os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1"
 if _rfp_autonomous and _rfp_writer:
@@ -404,6 +495,7 @@ _NOTION_QUERY_PROJECTS_TOOL = {
 
 NOTION_TOOLS = (
     _LEGACY_TOOLS
+    + _KMS_TOOLS
     + [_NOTION_QUERY_PROJECTS_TOOL]
     + (_RFP_TOOLS if (_rfp_autonomous or _rfp_writer) else [])
 )

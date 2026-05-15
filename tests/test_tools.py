@@ -20,6 +20,12 @@ _LEGACY_NAMES = {
     "web_search",
     "web_fetch",
     "ask_user_question",
+    # KMS tools (Phase 1 always-on)
+    "deep_research",
+    "kms_record_slack_thread",
+    "kms_record_research_session",
+    "kms_query",
+    "kms_find_page",
 }
 
 _RFP_NAMES = {
@@ -49,7 +55,7 @@ def test_expected_tools_declared_rfp_mode(monkeypatch):
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
     assert names == _ALL_NAMES
     assert len(names) == len(prompts.tools.NOTION_TOOLS)
-    assert len(prompts.tools.NOTION_TOOLS) == 16
+    assert len(prompts.tools.NOTION_TOOLS) == 21
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.tools)
@@ -110,7 +116,7 @@ def test_writer_mode_registers_4_rfp_tools(monkeypatch):
     monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
     importlib.reload(prompts.tools)
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
-    assert len(names) == 16
+    assert len(names) == 21
     assert "compose_hwpx_draft" in names
     assert "extract_rfp" in names
     assert "upload_hwpx_to_thread" in names
@@ -165,3 +171,67 @@ def test_autonomous_mode_system_prompt_still_works(monkeypatch):
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.system_kr)
+
+
+def test_deep_research_schema_matches_function_signature():
+    import inspect
+    from services.deep_research import deep_research
+    from prompts.tools import NOTION_TOOLS
+
+    schema = next(t for t in NOTION_TOOLS if t["name"] == "deep_research")
+    required = set(schema["input_schema"].get("required", []))
+    sig_params = set(inspect.signature(deep_research).parameters.keys())
+    assert required.issubset(sig_params), f"missing: {required - sig_params}"
+
+
+def test_kms_record_slack_thread_schema_matches_function_signature():
+    import inspect
+    from services.notion_kb import kms_record_slack_thread
+    from prompts.tools import NOTION_TOOLS
+
+    schema = next(t for t in NOTION_TOOLS if t["name"] == "kms_record_slack_thread")
+    required = set(schema["input_schema"].get("required", []))
+    sig_params = set(inspect.signature(kms_record_slack_thread).parameters.keys())
+    assert required.issubset(sig_params), f"missing: {required - sig_params}"
+
+
+def test_kms_record_research_session_schema_matches_function_signature():
+    import inspect
+    from services.notion_kb import kms_record_research_session
+    from prompts.tools import NOTION_TOOLS
+
+    schema = next(t for t in NOTION_TOOLS if t["name"] == "kms_record_research_session")
+    required = set(schema["input_schema"].get("required", []))
+    sig_params = set(inspect.signature(kms_record_research_session).parameters.keys())
+    assert required.issubset(sig_params), f"missing: {required - sig_params}"
+
+
+def test_kms_query_schema_matches_function_signature():
+    import inspect
+    from services.notion_kb import kms_query
+    from prompts.tools import NOTION_TOOLS
+
+    schema = next(t for t in NOTION_TOOLS if t["name"] == "kms_query")
+    required = set(schema["input_schema"].get("required", []))
+    sig_params = set(inspect.signature(kms_query).parameters.keys())
+    assert required.issubset(sig_params), f"missing: {required - sig_params}"
+
+
+def test_kms_find_page_schema_matches_function_signature():
+    import inspect
+    from services.notion_kb import kms_find_page
+    from prompts.tools import NOTION_TOOLS
+
+    schema = next(t for t in NOTION_TOOLS if t["name"] == "kms_find_page")
+    required = set(schema["input_schema"].get("required", []))
+    sig_params = set(inspect.signature(kms_find_page).parameters.keys())
+    assert required.issubset(sig_params), f"missing: {required - sig_params}"
+
+
+def test_new_kms_tools_in_inventory():
+    """Sanity-check: the five new KMS tools are registered alongside legacy NOTION_TOOLS."""
+    from prompts.tools import NOTION_TOOLS
+    tool_names = {t["name"] for t in NOTION_TOOLS}
+    expected = {"deep_research", "kms_record_slack_thread",
+                "kms_record_research_session", "kms_query", "kms_find_page"}
+    assert expected.issubset(tool_names), f"missing: {expected - tool_names}"
