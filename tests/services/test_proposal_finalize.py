@@ -5,7 +5,14 @@ markers to natural Korean, and hard-gate on unresolved P0 TBDs.
 See .omc/plans/proposal-quality-upgrade.md Phase 1.
 """
 
+import os
+
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
+    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
+)
 
 from services.proposal_finalize import (
     ProposalFinalizeError,

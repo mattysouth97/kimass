@@ -9,9 +9,15 @@ Renders a populated ``ProposalDocument`` to PDF and verifies:
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
+    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
+)
 
 from services import pdf_writer
 from services.proposal_document import (

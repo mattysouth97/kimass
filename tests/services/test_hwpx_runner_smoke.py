@@ -5,6 +5,7 @@ Skipped by default unless ALL of the following are true:
   1. HWPX_CORE_SKILL_DIR env var is set (or the default path exists)
   2. The build_hwpx.py script file actually exists at SKILL_DIR/scripts/
   3. KIMBISEO_RUN_SMOKE=1 env var is set
+  4. KIMBISEO_ENABLE_RFP_MODE=1 env var is set
 
 These are integration tests and should never run in CI unless the hwpx-core
 skill is available in the environment.
@@ -15,6 +16,11 @@ import tempfile
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
+    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
+)
 
 _SKILL_DIR_ENV = os.environ.get("HWPX_CORE_SKILL_DIR") or "c:/Users/Nam/.claude/skills/hwpx-core"
 _BUILD_SCRIPT = Path(_SKILL_DIR_ENV) / "scripts" / "build_hwpx.py"

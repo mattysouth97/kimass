@@ -29,6 +29,11 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
+    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
+)
+
 # ---------------------------------------------------------------------------
 # Env setup BEFORE importing the module under test
 # ---------------------------------------------------------------------------

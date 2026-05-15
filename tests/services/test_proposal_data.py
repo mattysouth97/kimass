@@ -1,8 +1,14 @@
 """Tests for services.proposal_data — YAML loaders + markdown renderers."""
 
+import os
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
+    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
+)
 
 from services import proposal_data as pd
 

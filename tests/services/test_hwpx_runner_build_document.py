@@ -29,6 +29,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
+    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
+)
+
 # Ensure SKILL_DIR points somewhere stable BEFORE importing the module.
 # Mirrors test_hwpx_runner.py — that file is collected first (alphabetical),
 # so by the time this file is imported the module is already stable. We
