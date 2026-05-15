@@ -396,7 +396,11 @@ _KMS_TOOLS = [
             "Slack 스레드를 raw 구조로 KMS에 기록합니다. "
             "사용자가 명시적으로 특정 스레드를 캡처하라고 요청할 때만 호출하세요. "
             "본문은 # Context + # Transcript 형식으로 자동 포맷됩니다. "
-            "AI Summary와 Tags 필드는 비워두며 KMSLinter가 비동기로 채웁니다."
+            "AI Summary와 Tags 필드는 비워두며 KMSLinter가 비동기로 채웁니다. "
+            "\n\n"
+            "참고: participants(참여자 목록), date(시각), body_blocks(전사 블록), triggered_by(트리거 사용자)는 "
+            "이 도구에서 노출되지 않으며 봇이 자동으로 스레드 컨텍스트에서 채웁니다. "
+            "Claude는 name과 original_link만 정확히 지정하면 됩니다 — 빈 값으로 호출하면 빈 페이지가 만들어집니다."
         ),
         "input_schema": {
             "type": "object",
@@ -411,8 +415,11 @@ _KMS_TOOLS = [
         "name": "kms_record_research_session",
         "description": (
             "조사 세션 결과를 raw 구조로 KMS에 기록합니다. "
-            "주로 deep_research 내부에서 자동 호출되며, "
-            "Claude가 직접 호출할 일은 거의 없습니다."
+            "\n\n"
+            "**이 도구를 직접 호출하지 마세요.** deep_research가 4단계 파이프라인을 마친 뒤 "
+            "자동으로 호출하여 sources·raw_notes·tier·inputs 등을 채워넣습니다. "
+            "Claude가 name과 query만으로 직접 호출하면 sources, raw_notes_md, inputs가 비어 있는 "
+            "쓸모없는 KMS 페이지가 생성됩니다. 조사 결과를 기록하려면 항상 deep_research를 사용하세요."
         ),
         "input_schema": {
             "type": "object",
