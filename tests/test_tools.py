@@ -16,7 +16,6 @@ _LEGACY_NAMES = {
     "g2b_search_bids",
     "notion_query_database",
     "notion_update_page_properties",
-    "notion_archive_page",
     "notion_query_projects",
     "web_search",
     "web_fetch",
@@ -50,7 +49,7 @@ def test_expected_tools_declared_rfp_mode(monkeypatch):
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
     assert names == _ALL_NAMES
     assert len(names) == len(prompts.tools.NOTION_TOOLS)
-    assert len(prompts.tools.NOTION_TOOLS) == 17
+    assert len(prompts.tools.NOTION_TOOLS) == 16
     # Teardown
     monkeypatch.delenv("KIMBISEO_ENABLE_RFP_MODE", raising=False)
     importlib.reload(prompts.tools)
@@ -111,7 +110,7 @@ def test_writer_mode_registers_4_rfp_tools(monkeypatch):
     monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
     importlib.reload(prompts.tools)
     names = {t["name"] for t in prompts.tools.NOTION_TOOLS}
-    assert len(names) == 17
+    assert len(names) == 16
     assert "compose_hwpx_draft" in names
     assert "extract_rfp" in names
     assert "upload_hwpx_to_thread" in names

@@ -254,18 +254,6 @@ def test_run_passes_tools_to_anthropic(monkeypatch):
     assert "notion_search" in tool_names
 
 
-@patch("services.agent.notion")
-def test_dispatch_archive_page(mock_notion):
-    mock_notion.archive_page.return_value = {"id": "abc-123", "archived": True, "url": "u"}
-    dispatch = _make_dispatch()
-
-    result = _execute_tool(_tool_use("notion_archive_page", {"page_id": "abc-123"}), dispatch)
-
-    mock_notion.archive_page.assert_called_once_with(page_id="abc-123")
-    assert result["type"] == "tool_result"
-    assert "archived" in result["content"]
-
-
 @patch("services.agent.web_fetch")
 def test_dispatch_web_fetch(mock_web_fetch):
     mock_web_fetch.fetch.return_value = {
