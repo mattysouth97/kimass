@@ -373,3 +373,115 @@ class TestRfpIntakeCacheDispatch:
             dispatch["compose_hwpx_draft"]({"intake": agent_intake})
 
         assert captured["intake"] == agent_intake
+
+
+# ---------------------------------------------------------------------------
+# Task 12 — deep_research + KMS tool dispatch entries
+# ---------------------------------------------------------------------------
+
+def _make_ctx(user_id="U1", channel_id="C1", thread_ts="1.0", slack_client=None):
+    from unittest.mock import MagicMock
+    return RunContext(
+        thread_ts=thread_ts,
+        channel_id=channel_id,
+        slack_client=slack_client or MagicMock(),
+        budget=RunBudget(),
+        user_id=user_id,
+    )
+
+
+def test_dispatch_includes_deep_research_and_kms_tools(monkeypatch):
+    from services import agent
+    monkeypatch.setenv("KIMBISEO_KMS_DB_ID", "doc-db")
+
+    ctx = _make_ctx()
+    dispatch = agent._build_dispatch(ctx)
+
+    assert "deep_research" in dispatch
+    assert "kms_record_slack_thread" in dispatch
+    assert "kms_record_research_session" in dispatch
+    assert "kms_query" in dispatch
+    assert "kms_find_page" in dispatch
+
+
+def test_deep_research_dispatch_auto_injects_ctx_and_progress(monkeypatch):
+    """Dispatch closure must auto-inject ctx + a progress callback into deep_research."""
+    from services import agent, deep_research as dr_module
+    from unittest.mock import MagicMock
+
+    captured = {}
+
+    def fake_deep_research(*, query, ctx, progress_callback, tier="deep"):
+        captured["query"] = query
+        captured["ctx"] = ctx
+        captured["tier"] = tier
+        captured["progress_callback"] = progress_callback
+        # Trigger the callback to verify Slack posting plumbing
+        progress_callback(dr_module.ProgressUpdate(round_num=1, total=4, status="x"))
+        return dr_module.ResearchResult(synthesis="result")
+
+    monkeypatch.setattr(dr_module, "deep_research", fake_deep_research)
+
+    slack_client = MagicMock()
+    ctx = _make_ctx(slack_client=slack_client)
+    dispatch = agent._build_dispatch(ctx)
+    result = dispatch["deep_research"]({"query": "x"})
+
+    # Claude only sees the result; ctx and progress_callback are injected by the dispatch
+    assert captured["query"] == "x"
+    assert callable(captured["progress_callback"])
+    # The progress callback should have posted a Block Kit card to Slack
+    assert slack_client.chat_postMessage.call_count >= 1
+    post_kwargs = slack_client.chat_postMessage.call_args.kwargs
+    assert post_kwargs.get("channel") == "C1"
+    assert post_kwargs.get("thread_ts") == "1.0"
+    assert "blocks" in post_kwargs
+
+
+def test_deep_research_dispatch_defaults_tier_to_deep(monkeypatch):
+    """If Claude omits tier, default to 'deep'."""
+    from services import agent, deep_research as dr_module
+    from unittest.mock import MagicMock
+
+    captured = {}
+    monkeypatch.setattr(
+        dr_module, "deep_research",
+        lambda **kw: (captured.update(kw) or dr_module.ResearchResult(synthesis="x")),
+    )
+
+    ctx = _make_ctx()
+    dispatch = agent._build_dispatch(ctx)
+    dispatch["deep_research"]({"query": "x"})
+    assert captured["tier"] == "deep"
+
+
+def test_kms_query_dispatch_passes_filter_text(monkeypatch):
+    from services import agent, notion_kb
+    from unittest.mock import MagicMock
+
+    monkeypatch.setattr(notion_kb, "kms_query", lambda *a, **kw: ["q-result"])
+    ctx = _make_ctx()
+    dispatch = agent._build_dispatch(ctx)
+    result = dispatch["kms_query"]({"filter_text": "BEMS", "limit": 3})
+    assert result == ["q-result"]
+
+
+def test_kms_record_slack_thread_dispatch_auto_injects_triggered_by(monkeypatch):
+    """Dispatch must inject triggered_by from ctx.user_id — Claude only supplies name + original_link."""
+    from services import agent, notion_kb
+    from unittest.mock import MagicMock
+
+    captured = {}
+    def fake_record(**kw):
+        captured.update(kw)
+        return MagicMock(id="p1")
+    monkeypatch.setattr(notion_kb, "kms_record_slack_thread", fake_record)
+
+    ctx = _make_ctx(user_id="U-triggered-by")
+    dispatch = agent._build_dispatch(ctx)
+    dispatch["kms_record_slack_thread"]({
+        "name": "[Slack] Test",
+        "original_link": "https://slack.com/x",
+    })
+    assert captured["triggered_by"] == "U-triggered-by"
+    assert captured["name"] == "[Slack] Test"

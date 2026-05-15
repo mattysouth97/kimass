@@ -6,6 +6,7 @@ loop until Claude produces a plain text response (stop_reason='end_turn')
 or we hit the iteration cap.
 """
 
+import datetime as _dt
 import logging
 import os
 import re
@@ -21,6 +22,9 @@ from services import notion, g2b, web_search, web_fetch
 from services import figma as _figma_mod
 from services import projects as _projects_mod
 from services import question_blocks as _qb_mod
+from services import notion_kb as _notion_kb_mod
+from services import deep_research as _dr_mod
+from services import response_blocks as _rb_mod
 from services.run_budget import RunBudget
 from services.run_context import RunContext
 from services.thread_state import STORE, ThreadStateStore
@@ -511,6 +515,7 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
     channel_id = ctx.channel_id
     thread_ts = ctx.thread_ts
     slack_client = ctx.slack_client
+    user_id = ctx.user_id
 
     # Pure tools (no ctx needed) — always wired
     dispatch: dict[str, Callable] = {
@@ -630,6 +635,62 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
             dispatch["upload_hwpx_to_thread"] = _raising_stub("upload_hwpx_to_thread")
             dispatch["upload_docx_to_thread"] = _raising_stub("upload_docx_to_thread")
             dispatch["upload_pdf_to_thread"] = _raising_stub("upload_pdf_to_thread")
+
+    # KMS + deep_research tools (always registered; runtime errors if env vars missing)
+    def _post_progress(progress) -> None:
+        """Out-of-band progress emit — Block Kit card to the Slack thread."""
+        if not (slack_client and channel_id and thread_ts):
+            return
+        try:
+            blocks = _rb_mod.progress_update_card(
+                round_num=progress.round_num,
+                total=progress.total,
+                status=progress.status,
+                detail=getattr(progress, "detail", ""),
+            )
+            slack_client.chat_postMessage(
+                channel=channel_id, thread_ts=thread_ts, blocks=blocks,
+            )
+        except Exception:  # noqa: BLE001
+            _log.warning("progress_post_failed", exc_info=True)
+
+    def _now_dt():
+        return _dt.datetime.now()
+
+    dispatch["deep_research"] = lambda inp: _dr_mod.deep_research(
+        query=inp["query"],
+        ctx={"user_id": user_id, "channel_id": channel_id, "thread_ts": thread_ts},
+        progress_callback=_post_progress,
+        tier=inp.get("tier", "deep"),
+    )
+
+    dispatch["kms_record_slack_thread"] = lambda inp: _notion_kb_mod.kms_record_slack_thread(
+        name=inp["name"],
+        original_link=inp["original_link"],
+        participants=inp.get("participants", []),
+        date=inp.get("date") or _now_dt(),
+        body_blocks=inp.get("body_blocks", []),
+        triggered_by=user_id,
+    )
+
+    dispatch["kms_record_research_session"] = lambda inp: _notion_kb_mod.kms_record_research_session(
+        name=inp["name"],
+        query=inp["query"],
+        tier=inp.get("tier", "normal"),
+        inputs=inp.get("inputs", ["Web"]),
+        triggered_by=user_id,
+        sources=inp.get("sources", []),
+        raw_notes_md=inp.get("raw_notes_md", ""),
+        original_link=inp.get("original_link", ""),
+    )
+
+    dispatch["kms_query"] = lambda inp: _notion_kb_mod.kms_query(
+        inp["filter_text"], inp.get("limit", 5),
+    )
+
+    dispatch["kms_find_page"] = lambda inp: _notion_kb_mod.kms_find_page(
+        inp["name_query"],
+    )
 
     return dispatch
 

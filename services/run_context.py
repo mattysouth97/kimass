@@ -22,8 +22,10 @@ class RunContext:
         channel_id: Slack channel ID. None when called outside a channel.
         slack_client: slack_sdk.WebClient (typed as object for import-lightness).
         budget: RunBudget for phase-gated wall-clock enforcement.
+        user_id: Slack user ID of the message author. Empty string when unknown.
     """
     thread_ts: str
     channel_id: str | None
     slack_client: object | None
     budget: RunBudget
+    user_id: str = ""
