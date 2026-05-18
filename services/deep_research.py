@@ -48,6 +48,7 @@ class ResearchResult:
     sources: list = field(default_factory=list)
     partial: bool = False
     error: Optional[str] = None
+    gates: list = field(default_factory=list)  # L3 gate outcomes (list[GateResult]; defined in services/dr_gates.py from Task 2 onwards)
 
 
 def deep_research(

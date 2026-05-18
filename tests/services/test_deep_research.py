@@ -163,3 +163,11 @@ def test_dr_b_passes_tier_inputs_to_kms_write(monkeypatch):
     assert captured_kwargs["tier"] == "deep"
     assert "Web" in captured_kwargs["inputs"]
     assert "Notion KMS" in captured_kwargs["inputs"]
+
+
+def test_research_result_carries_gates_field():
+    """ResearchResult must expose a `gates` field for L3 gate outcomes."""
+    from services.deep_research import ResearchResult
+    r = ResearchResult(synthesis="x")
+    assert hasattr(r, "gates")
+    assert r.gates == []  # default empty list
