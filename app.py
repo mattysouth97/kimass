@@ -100,16 +100,6 @@ def handle_message_file_share(event, logger):
 
 
 if __name__ == "__main__":
-    # Friday 09:00 KST portfolio-digest cron. The lambda closes over
-    # app.client so services/scheduler.py stays Slack-agnostic and
-    # services/projects.py stays APScheduler-agnostic — they only meet here.
-    # run_friday_cycle no-ops cleanly when KIMBISEO_DIGEST_CHANNEL_ID is unset.
-    from services import scheduler as _scheduler_mod
-    from services import projects as _projects_mod
-    _friday_scheduler = _scheduler_mod.start_scheduler(
-        lambda: _projects_mod.run_friday_cycle(app.client)
-    )
-
     handler = SocketModeHandler(app, os.environ["SLACK_APP_TOKEN"])
     print("🤖 김비서 시작...")
     handler.start()

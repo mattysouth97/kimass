@@ -17,4 +17,3 @@ pypdfium2>=4.0.0  # propose/scripts/extract_pdf.py (PDF intake fallback when nat
 fpdf2>=2.7.6  # services/pdf_writer.py — markdown→PDF output (needs a CJK font; see pdf_writer docstring)
 Pillow>=10.0.0  # skills/hwpx-core/scripts/image_embedder.py
 lxml>=4.9  # XML manipulation in hwpx-core scripts (also pulled by python-hwpx)
-apscheduler>=3.10.0  # services/scheduler.py — Friday 09:00 KST project-update cron
