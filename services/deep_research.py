@@ -74,6 +74,35 @@ def _decompose_query(query: str) -> list[str]:
         return [query]
 
 
+_PLAN_SYSTEM = (
+    "You are a research planner. Given a list of sub-questions, return a JSON object "
+    'mapping each sub-question (verbatim, as the key) to a list of 1–3 web-search queries '
+    "that will find evidence for it. Use Korean queries for Korean sub-questions; English for English. "
+    "Respond with strict JSON only."
+)
+
+
+def _plan_research(sub_qs: list[str]) -> dict[str, list[str]]:
+    """L1: per sub-question, produce a list of search queries."""
+    try:
+        client = _get_anthropic_client()
+        resp = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=1200,
+            system=_PLAN_SYSTEM,
+            messages=[{"role": "user", "content": _json.dumps(sub_qs, ensure_ascii=False)}],
+        )
+        raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
+        plan = _json.loads(raw)
+        if not isinstance(plan, dict):
+            raise ValueError("plan is not a dict")
+        # Defensive: ensure every sub_q has at least one query
+        return {q: (plan.get(q) or [q]) for q in sub_qs}
+    except Exception as e:
+        log.info("_plan_research fallback: %s", e)
+        return {q: [q] for q in sub_qs}
+
+
 @dataclass
 class ProgressUpdate:
     round_num: int

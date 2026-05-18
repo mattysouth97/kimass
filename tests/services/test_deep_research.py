@@ -219,3 +219,32 @@ def test_decompose_query_caps_at_five_subquestions(monkeypatch):
     monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
     sub_qs = deep_research._decompose_query("x")
     assert len(sub_qs) == 5
+
+
+def test_plan_research_returns_queries_per_subquestion(monkeypatch):
+    from services import deep_research
+
+    payload = '{"sq1": ["q1a", "q1b"], "sq2": ["q2a"]}'
+    class _FakeResp:
+        content = [type("B", (), {"text": payload})()]
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _FakeResp()
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+
+    plan = deep_research._plan_research(["sq1", "sq2"])
+    assert plan == {"sq1": ["q1a", "q1b"], "sq2": ["q2a"]}
+
+
+def test_plan_research_falls_back_to_identity_on_llm_error(monkeypatch):
+    from services import deep_research
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): raise RuntimeError("down")
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+
+    plan = deep_research._plan_research(["sq1", "sq2"])
+    assert plan == {"sq1": ["sq1"], "sq2": ["sq2"]}
