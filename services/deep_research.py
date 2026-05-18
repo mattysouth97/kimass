@@ -1,22 +1,18 @@
 """DR-B multi-step deep research loop with progress callbacks.
 
-Four rounds:
-1. broad_search          — web_search with many results
-2. deep_fetch            — web_fetch top sources (best-effort; no dedicated fetch fn available)
-   (2.5 — deep tier only — cross-reference KMS via kms_query)
-3. synthesize            — LLM synthesis call
-4. capture_to_kms        — write raw structured page to KMS via kms_record_research_session
+W7 L0–L4 pipeline (5 stages):
+  L0 — _decompose_query      — break query into 1–5 sub-questions
+  L1 — _plan_research        — per sub-question, produce search queries
+  L2 — _l2_fan_out           — parallel web retrieval + synthesis + gap detection
+       (L2.kms — deep tier only — cross-reference KMS via kms_query)
+  L3 — advisory gates        — citation_check + contradiction_check
+  L4 — _round_capture_to_kms — write structured page to KMS
 
-Each round is fronted by a progress_callback so the user sees motion in Slack.
-Partial results from earlier rounds are preserved if a later round fails — Round 4
+Each stage emits one progress_callback so the user sees motion in Slack.
+Partial results from earlier stages are preserved if a later stage fails — L4
 ALWAYS runs to ensure at least a source list reaches KMS.
 
 Wall-clock soft cap defaults to 300 seconds (5 minutes).
-
-Note on web_search API: services.web_search exports web_search(query, max_results, locale)
-returning list[dict] with keys: title, url, snippet, fetched_at.
-There is no separate fetch() function — deep_fetch uses additional search calls
-with more specific queries per source URL as a best-effort enrichment step.
 """
 from __future__ import annotations
 
@@ -192,53 +188,70 @@ def deep_research(
     progress_callback: Callable[[ProgressUpdate], None],
     tier: str = "deep",
 ) -> ResearchResult:
-    """Run the four-round DR-B loop with KMS-aligned output."""
+    """Run the W7 L0–L4 pipeline with KMS-aligned output."""
     start = time.monotonic()
     sources: list = []
-    fetched: list = []
     kms_cross_ref: list = []
     synthesis: str = ""
     partial = False
     err: Optional[str] = None
 
-    # Round 1 — broad search
-    progress_callback(ProgressUpdate(round_num=1, total=4, status="초기 조사"))
-    try:
-        sources = _round_broad_search(query)
-    except Exception as e:
-        return ResearchResult(synthesis="", partial=True, error=f"round1: {e}", sources=[])
+    # L0 — Query decomposition
+    progress_callback(ProgressUpdate(round_num=1, total=5, status="질문 분해"))
+    sub_qs = _decompose_query(query)
     if time.monotonic() - start > WALL_CLOCK_CAP_SECONDS:
         partial = True
 
-    # Round 2 — deep fetch
+    # L1 — Research plan
+    plan: dict[str, list[str]] = {}
     if not partial:
-        progress_callback(ProgressUpdate(round_num=2, total=4, status="핵심 소스 심층 조사"))
-        try:
-            fetched = _round_deep_fetch(sources[:3])
-        except Exception as e:
-            partial = True
-            err = f"round2: {e}"
+        progress_callback(ProgressUpdate(round_num=2, total=5, status="조사 계획 수립"))
+        plan = _plan_research(sub_qs)
         if time.monotonic() - start > WALL_CLOCK_CAP_SECONDS:
             partial = True
 
-    # Round 2.5 (deep tier only) — KMS cross-reference
-    if tier == "deep" and not partial:
-        try:
-            kms_cross_ref = notion_kb.kms_query(filter_text=query, limit=3)
-        except Exception as e:
-            log.info("kms_cross_ref_failed err=%s", e)
-
-    # Round 3 — synthesize
+    # L2 — Parallel retrieval + synthesis + gap detection
     if not partial:
-        progress_callback(ProgressUpdate(round_num=3, total=4, status="종합 분석"))
+        progress_callback(ProgressUpdate(round_num=3, total=5, status="병렬 조사 · 종합 · 갭 탐지"))
         try:
-            synthesis = _round_synthesize(query, sources, fetched)
+            sources = _l2_fan_out(plan)
         except Exception as e:
             partial = True
-            err = f"round3: {e}"
-            synthesis = _partial_synthesis(query, sources, fetched)
+            err = f"L2 fan-out: {e}"
+
+        # L2 — KMS cross-reference (deep tier only)
+        if tier == "deep" and not partial:
+            try:
+                kms_cross_ref = notion_kb.kms_query(filter_text=query, limit=3)
+            except Exception as e:
+                log.info("kms_cross_ref_failed err=%s", e)
+
+        # L2 — Synthesis
+        if not partial:
+            try:
+                synthesis = _round_synthesize(query, sources, [])
+            except Exception as e:
+                partial = True
+                err = err or f"synthesize: {e}"
+                synthesis = _partial_synthesis(query, sources, [])
+
+        # L2 — Gap detection + one-shot re-retrieval
+        if not partial and synthesis:
+            try:
+                gaps = _detect_gaps(findings=synthesis, sub_qs=sub_qs)
+                if gaps:
+                    gap_plan = {g: plan[g] for g in gaps if g in plan}
+                    if gap_plan:
+                        extra = _l2_fan_out(gap_plan)
+                        sources.extend(extra)
+            except Exception as e:
+                log.info("gap_retry_failed err=%s", e)
+
+        if time.monotonic() - start > WALL_CLOCK_CAP_SECONDS:
+            partial = True
 
     # L3 — advisory gates (run regardless of partial; record results)
+    progress_callback(ProgressUpdate(round_num=4, total=5, status="인용·모순 검증"))
     gate_results: list = []
     if synthesis:
         gate_results.append(
@@ -249,19 +262,17 @@ def deep_research(
         )
 
     # L4 — assembly & KMS write (gate-aware branching)
-    # Evidence failures: passed=False AND error is None → block unless override
     evidence_failures = [g for g in gate_results if not g.passed and g.error is None]
     override = bool(ctx.get("gate_override"))
 
     kms_page = None
     if evidence_failures and not override:
-        # Block KMS write; surface failure
         partial = True
         err = err or f"gate_block:{','.join(g.name for g in evidence_failures)}"
     else:
         progress_callback(
             ProgressUpdate(
-                round_num=4, total=4,
+                round_num=5, total=5,
                 status="캡처 및 KMS 기록" if not partial else "부분 결과 KMS 기록",
             )
         )
@@ -269,7 +280,7 @@ def deep_research(
         try:
             kms_page = _round_capture_to_kms(
                 query=query,
-                synthesis=synthesis or _partial_synthesis(query, sources, fetched),
+                synthesis=synthesis or _partial_synthesis(query, sources, []),
                 sources=sources,
                 kms_cross_ref=kms_cross_ref,
                 ctx=ctx,
@@ -279,7 +290,7 @@ def deep_research(
             )
         except Exception as e:
             log.warning("deep_research_kms_write_failed err=%s", e)
-            err = err or f"round4: {e}"
+            err = err or f"L4: {e}"
 
     return ResearchResult(
         synthesis=synthesis,
@@ -289,44 +300,6 @@ def deep_research(
         error=err,
         gates=gate_results,
     )
-
-
-def _round_broad_search(query: str) -> list:
-    """Call web_search. Returns list[dict] with keys: title, url, snippet, fetched_at."""
-    return _web_search_module.web_search(query, max_results=12)
-
-
-def _round_deep_fetch(top_sources: list) -> list:
-    """Best-effort enrichment: re-search per source to get more context.
-
-    web_search has no dedicated fetch(); we do a targeted sub-query per source
-    using the source URL as an additional search term. Results are stored as
-    {"url": ..., "text": ...} dicts matching the expected interface.
-    """
-    results = []
-    for src in top_sources:
-        url = src["url"] if isinstance(src, dict) else getattr(src, "url", "")
-        title = src["title"] if isinstance(src, dict) else getattr(src, "title", "")
-        if not url:
-            continue
-        try:
-            sub_results = _web_search_module.web_search(
-                f'site:{_domain(url)} {title}', max_results=1
-            )
-            snippet = sub_results[0]["snippet"] if sub_results else ""
-            results.append({"url": url, "text": snippet})
-        except Exception as e:
-            log.info("deep_fetch_sub_search_failed url=%s err=%s", url, e)
-    return results
-
-
-def _domain(url: str) -> str:
-    """Extract domain from URL for site: query."""
-    try:
-        from urllib.parse import urlparse
-        return urlparse(url).netloc
-    except Exception:
-        return url
 
 
 def _round_synthesize(query: str, sources: list, fetched: list) -> str:

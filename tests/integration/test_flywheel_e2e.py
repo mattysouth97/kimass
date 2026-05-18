@@ -34,12 +34,14 @@ def test_research_then_followup_finds_kms_page(monkeypatch):
     monkeypatch.setattr(notion_kb, "kms_record_research_session", fake_record_research_session)
     monkeypatch.setattr(notion_kb, "kms_query", fake_kms_query)
 
-    # --- Mock the round-1/2/3 helpers in deep_research ---
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [
+    # --- Mock the L0–L2 helpers in deep_research ---
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [
         type("H", (), {"url": "https://example.com/a", "title": "Article A", "snippet": "snippet A"})(),
     ])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda q, hits, fetched: "## 핵심\nBEMS 시장 성장세 유지")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
 
     progress_calls = []
 
@@ -80,9 +82,11 @@ def test_deep_tier_cross_references_existing_kms_pages(monkeypatch):
 
     monkeypatch.setattr(notion_kb, "kms_query", fake_kms_query)
     monkeypatch.setattr(notion_kb, "kms_record_research_session", lambda **kw: MagicMock(id="new", url=""))
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "synthesis")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
 
     deep_research.deep_research(
         query="BEMS update",

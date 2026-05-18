@@ -11,14 +11,16 @@ class _Hit:
     snippet: str
 
 
-def test_dr_b_runs_four_rounds_with_progress_callbacks(monkeypatch):
+def test_dr_w7_runs_five_stages_with_progress_callbacks(monkeypatch):
     from services import deep_research
 
     progress_calls = []
 
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [{"url": "u1", "text": "full content"}])
-    monkeypatch.setattr(deep_research, "_round_synthesize", lambda q, hits, fetched: "synthesis output")
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
+    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "synthesis output")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     fake_page = MagicMock(id="kms-page-1", url="https://notion.so/k1", name="t")
     monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: fake_page)
 
@@ -29,16 +31,16 @@ def test_dr_b_runs_four_rounds_with_progress_callbacks(monkeypatch):
         tier="normal",
     )
 
-    assert len(progress_calls) == 4
+    assert len(progress_calls) == 5
     assert progress_calls[0].round_num == 1
-    assert progress_calls[0].total == 4
-    assert progress_calls[3].round_num == 4
+    assert progress_calls[0].total == 5
+    assert progress_calls[4].round_num == 5
     assert result.synthesis == "synthesis output"
     assert result.kms_page is fake_page
 
 
 def test_dr_b_deep_tier_queries_kms_for_cross_reference(monkeypatch):
-    """Deep tier should call kms_query for cross-reference in Round 2.5."""
+    """Deep tier should call kms_query for cross-reference in L2."""
     from services import deep_research, notion_kb
 
     kms_query_calls = []
@@ -47,9 +49,11 @@ def test_dr_b_deep_tier_queries_kms_for_cross_reference(monkeypatch):
         return []
 
     monkeypatch.setattr(notion_kb, "kms_query", fake_kms_query)
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: MagicMock())
 
     deep_research.deep_research(
@@ -69,9 +73,11 @@ def test_dr_b_normal_tier_does_NOT_query_kms(monkeypatch):
 
     kms_query_calls = []
     monkeypatch.setattr(notion_kb, "kms_query", lambda *a, **kw: kms_query_calls.append(a) or [])
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: MagicMock())
 
     deep_research.deep_research(
@@ -84,12 +90,13 @@ def test_dr_b_normal_tier_does_NOT_query_kms(monkeypatch):
     assert len(kms_query_calls) == 0
 
 
-def test_dr_b_preserves_partial_results_on_round_3_failure(monkeypatch):
+def test_dr_w7_preserves_partial_results_on_synthesis_failure(monkeypatch):
     from services import deep_research
 
     progress_calls = []
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [{"url": "u1", "text": "x"}])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
 
     def _fail(*a, **kw):
         raise RuntimeError("LLM synthesis failed")
@@ -109,16 +116,18 @@ def test_dr_b_preserves_partial_results_on_round_3_failure(monkeypatch):
     assert result.kms_page is captured  # capture still runs
 
 
-def test_dr_b_respects_wall_clock_cap(monkeypatch):
+def test_dr_w7_respects_wall_clock_cap(monkeypatch):
     from services import deep_research
     import time
 
     def _slow(q):
         time.sleep(0.05)
-        return [_Hit("u1", "t1", "s1")]
-    monkeypatch.setattr(deep_research, "_round_broad_search", _slow)
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+        return ["sq1"]
+    monkeypatch.setattr(deep_research, "_decompose_query", _slow)
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: MagicMock())
     monkeypatch.setattr(deep_research, "WALL_CLOCK_CAP_SECONDS", 0.01)
 
@@ -130,7 +139,7 @@ def test_dr_b_respects_wall_clock_cap(monkeypatch):
     assert result.partial is True
 
 
-def test_dr_b_passes_tier_inputs_to_kms_write(monkeypatch):
+def test_dr_w7_passes_tier_inputs_to_kms_write(monkeypatch):
     """Deep tier writes with inputs=['Web', 'Notion KMS']; normal with ['Web']."""
     from services import deep_research, notion_kb
 
@@ -140,9 +149,11 @@ def test_dr_b_passes_tier_inputs_to_kms_write(monkeypatch):
         return MagicMock(id="p1", url="", name="")
     monkeypatch.setattr(notion_kb, "kms_record_research_session", fake_record)
     monkeypatch.setattr(notion_kb, "kms_query", lambda *a, **kw: [])
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "synthesis text")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
 
     # Normal tier
     deep_research.deep_research(
@@ -327,9 +338,11 @@ def test_detect_gaps_returns_empty_on_llm_error(monkeypatch):
 def test_gates_run_after_synthesis_and_result_stores_outcomes(monkeypatch):
     from services import deep_research, dr_gates
 
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "synthesis output")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: MagicMock())
 
     captured_gates = []
@@ -356,9 +369,11 @@ def test_gates_run_after_synthesis_and_result_stores_outcomes(monkeypatch):
 def test_evidence_gate_failure_blocks_kms_write(monkeypatch):
     from services import deep_research, dr_gates
 
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "stuff (출처: ghost.net)")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
 
     kms_calls = []
     monkeypatch.setattr(deep_research, "_round_capture_to_kms",
@@ -383,9 +398,11 @@ def test_gate_infra_error_does_NOT_block_kms_write(monkeypatch):
     """Advisory contract — gate-LLM error is non-blocking."""
     from services import deep_research, dr_gates
 
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     kms_calls = []
     monkeypatch.setattr(deep_research, "_round_capture_to_kms",
                         lambda **kw: kms_calls.append(kw) or MagicMock())
@@ -407,9 +424,11 @@ def test_gate_infra_error_does_NOT_block_kms_write(monkeypatch):
 def test_gate_override_in_ctx_forces_kms_write(monkeypatch):
     from services import deep_research, dr_gates
 
-    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
+    monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
+    monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
     monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
     capture_calls = []
     monkeypatch.setattr(deep_research, "_round_capture_to_kms",
                         lambda **kw: capture_calls.append(kw) or MagicMock())
