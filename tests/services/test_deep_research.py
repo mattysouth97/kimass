@@ -171,3 +171,51 @@ def test_research_result_carries_gates_field():
     r = ResearchResult(synthesis="x")
     assert hasattr(r, "gates")
     assert r.gates == []  # default empty list
+
+
+def test_decompose_query_returns_subquestion_list(monkeypatch):
+    """L0 decomposes a question into a 1–5 element sub-question list."""
+    from services import deep_research
+
+    class _FakeResp:
+        content = [type("B", (), {"text": '["sub_q_1", "sub_q_2", "sub_q_3"]'})()]
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _FakeResp()
+
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+    sub_qs = deep_research._decompose_query("BEMS 시장 동향")
+    assert isinstance(sub_qs, list)
+    assert sub_qs == ["sub_q_1", "sub_q_2", "sub_q_3"]
+
+
+def test_decompose_query_falls_back_to_single_q_on_llm_error(monkeypatch):
+    from services import deep_research
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): raise RuntimeError("nope")
+
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+    sub_qs = deep_research._decompose_query("BEMS")
+    assert sub_qs == ["BEMS"]
+
+
+def test_decompose_query_caps_at_five_subquestions(monkeypatch):
+    """Risk #1 mitigation: cap sub-questions at 5 to prevent latency balloon."""
+    from services import deep_research
+
+    payload = '["q1", "q2", "q3", "q4", "q5", "q6", "q7"]'
+    class _FakeResp:
+        content = [type("B", (), {"text": payload})()]
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _FakeResp()
+
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+    sub_qs = deep_research._decompose_query("x")
+    assert len(sub_qs) == 5

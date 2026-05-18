@@ -32,6 +32,47 @@ log = logging.getLogger(__name__)
 
 WALL_CLOCK_CAP_SECONDS = 300
 
+import json as _json
+
+_anthropic_client = None
+
+
+def _get_anthropic_client():
+    """Lazy singleton — patched by tests."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        import os, anthropic
+        _anthropic_client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    return _anthropic_client
+
+
+_DECOMPOSE_SYSTEM = (
+    "You are a research planner. Given a Korean or English query, return a JSON array "
+    "of 2–5 sub-questions that, when answered together, fully answer the original query. "
+    "If the query is already atomic, return a single-element array. "
+    "Respond with strict JSON only — no prose, no markdown fences."
+)
+
+
+def _decompose_query(query: str) -> list[str]:
+    """L0: break a query into a sub-question list (length 1–5)."""
+    try:
+        client = _get_anthropic_client()
+        resp = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=800,
+            system=_DECOMPOSE_SYSTEM,
+            messages=[{"role": "user", "content": query}],
+        )
+        raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
+        sub_qs = _json.loads(raw)
+        if not isinstance(sub_qs, list) or not sub_qs:
+            return [query]
+        return [str(q) for q in sub_qs[:5]]
+    except Exception as e:
+        log.info("_decompose_query fallback: %s", e)
+        return [query]
+
 
 @dataclass
 class ProgressUpdate:
