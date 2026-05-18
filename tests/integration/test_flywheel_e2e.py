@@ -100,6 +100,55 @@ def test_deep_tier_cross_references_existing_kms_pages(monkeypatch):
     assert any("BEMS update" in q[0] for q in query_log)
 
 
+def test_phase_c_regression_kms_page_source_field_is_slack(monkeypatch):
+    """Phase C regression: after L0–L4 refactor, KMS pages still emit Source='Slack'.
+
+    Per KMS revision §2.1, the bot is the 'raw structured writer' and the
+    Source field MUST be 'Slack' so the downstream KMSLinter pipeline can
+    identify kimbiseo-written pages. This test asserts the invariant at
+    the property-construction layer (deeper than the flywheel-compound
+    e2e tests above, which mock kms_record_research_session entirely).
+    """
+    from services import notion_kb
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("KIMBISEO_KMS_DB_ID", "kms-db-id")
+
+    captured_properties = {}
+    captured_children = []
+
+    def fake_pages_create(**kwargs):
+        captured_properties.update(kwargs.get("properties", {}))
+        captured_children.extend(kwargs.get("children", []))
+        # Notion API returns a page object with id/url
+        return {"id": "new-kms-page", "url": "https://notion.so/new-kms-page"}
+
+    fake_client = MagicMock()
+    fake_client.pages.create.side_effect = fake_pages_create
+
+    # _get_client() is the lazy accessor for the module-level _KMS_CLIENT.
+    # Monkeypatching _get_client is the cleanest surface: avoids fighting the
+    # "if _KMS_CLIENT is None" guard and the NOTION_API_KEY env-var requirement.
+    monkeypatch.setattr(notion_kb, "_get_client", lambda: fake_client)
+
+    notion_kb.kms_record_research_session(
+        name="[Research] BEMS test",
+        query="BEMS market",
+        tier="normal",
+        inputs=["Web"],
+        triggered_by="alice_dev",
+        sources=[{"title": "T", "url": "https://example.com", "snippet": "s"}],
+        raw_notes_md="## Sources\n- example.com",
+        original_link="https://workspace.slack.com/archives/Cxx/p123",
+    )
+
+    # The load-bearing invariant — see spec §3.2 / KMS revision §2.1
+    assert "Source" in captured_properties, (
+        f"Source property missing: {list(captured_properties.keys())}"
+    )
+    assert captured_properties["Source"]["select"]["name"] == "Slack"
+
+
 def test_phase1_acceptance_check_essential_modules_importable():
     """Sanity gate: all Phase 1 modules importable without crashing.
 
