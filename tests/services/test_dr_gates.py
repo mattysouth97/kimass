@@ -52,3 +52,13 @@ def test_citation_check_empty_findings_passes():
     from services.dr_gates import citation_check
     result = citation_check(findings="", sources=[])
     assert result.passed is True
+
+
+def test_citation_check_handles_citation_with_path_component():
+    """LLM may emit (출처: domain.com/path) instead of bare domain — normalize before lookup."""
+    from services.dr_gates import citation_check
+    findings = "사실 (출처: example.com/article)."
+    sources = [{"url": "https://example.com/somewhere-else", "title": "T"}]
+    result = citation_check(findings=findings, sources=sources)
+    assert result.passed is True
+    assert result.failures == []

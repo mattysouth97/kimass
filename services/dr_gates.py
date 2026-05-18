@@ -65,7 +65,8 @@ def citation_check(*, findings: str, sources: list) -> GateResult:
 
     unsourced: list = []
     for m in _CITATION_RE.finditer(findings):
-        cited = m.group(1).strip().lower().lstrip("www.")
+        raw = m.group(1).strip().lower().lstrip("www.")
+        cited = raw.split("/")[0]  # drop any path component the LLM may have included
         if cited and cited not in source_domains:
             if cited not in unsourced:
                 unsourced.append(cited)
