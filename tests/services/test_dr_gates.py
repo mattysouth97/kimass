@@ -62,3 +62,62 @@ def test_citation_check_handles_citation_with_path_component():
     result = citation_check(findings=findings, sources=sources)
     assert result.passed is True
     assert result.failures == []
+
+
+def test_contradiction_check_passes_when_llm_returns_empty_conflicts(monkeypatch):
+    """Clean findings → LLM returns {"conflicts":[]} → passed=True."""
+    from services import dr_gates
+
+    class _FakeResp:
+        content = [type("B", (), {"text": '{"conflicts": []}'})()]
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _FakeResp()
+
+    monkeypatch.setattr(dr_gates, "_get_anthropic_client", lambda: _FakeClient())
+    result = dr_gates.contradiction_check(findings="x", sources=[{"url": "https://a.com"}])
+    assert result.passed is True
+    assert result.failures == []
+    assert result.error is None
+
+
+def test_contradiction_check_fails_with_conflicts_from_llm(monkeypatch):
+    from services import dr_gates
+
+    payload = (
+        '{"conflicts": ['
+        '{"summary": "Source A says X, Source B says not-X",'
+        ' "source_a": "https://a.com", "source_b": "https://b.com"}]}'
+    )
+
+    class _FakeResp:
+        content = [type("B", (), {"text": payload})()]
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _FakeResp()
+
+    monkeypatch.setattr(dr_gates, "_get_anthropic_client", lambda: _FakeClient())
+    result = dr_gates.contradiction_check(findings="x", sources=[])
+    assert result.passed is False
+    assert len(result.failures) == 1
+    assert "Source A says X" in result.failures[0]
+
+
+def test_contradiction_check_llm_error_returns_passed_true_with_error(monkeypatch):
+    """Advisory contract — LLM failure does NOT block."""
+    from services import dr_gates
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): raise RuntimeError("network down")
+
+    monkeypatch.setattr(dr_gates, "_get_anthropic_client", lambda: _FakeClient())
+    result = dr_gates.contradiction_check(findings="x", sources=[])
+    assert result.passed is True  # ← advisory: do not block
+    assert result.error is not None
+    assert "network down" in result.error

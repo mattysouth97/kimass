@@ -14,6 +14,7 @@ verification §6.3 step 4.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -21,6 +22,17 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 log = logging.getLogger(__name__)
+
+_anthropic_client = None
+
+
+def _get_anthropic_client():
+    """Lazy singleton — patched by tests."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        import anthropic
+        _anthropic_client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+    return _anthropic_client
 
 _CITATION_RE = re.compile(r"\(출처:\s*([^)]+?)\)")
 
@@ -78,6 +90,14 @@ def citation_check(*, findings: str, sources: list) -> GateResult:
     )
 
 
+_CONTRADICTION_SYSTEM = (
+    "You are an evidence reviewer. Given a set of findings and source URLs, "
+    "identify direct contradictions between sources. Respond with strict JSON: "
+    '{"conflicts": [{"summary": "...", "source_a": "<url>", "source_b": "<url>"}, ...]}. '
+    "If no contradictions, return {\"conflicts\": []}. Do not include any other text."
+)
+
+
 def contradiction_check(*, findings: str, sources: list) -> GateResult:
     """Surface conflicting evidence across sources."""
     if _is_forced_error("contradiction"):
@@ -85,5 +105,34 @@ def contradiction_check(*, findings: str, sources: list) -> GateResult:
             name="contradiction", passed=True, failures=[],
             error="force_error (KIMBISEO_DR_GATE_FORCE_ERROR=contradiction)",
         )
-    # Real check lands in Task 4
-    return GateResult(name="contradiction", passed=True, failures=[])
+
+    src_summary = "\n".join(
+        f"- {(s.get('url') if isinstance(s, dict) else getattr(s, 'url', ''))}: "
+        f"{((s.get('snippet') if isinstance(s, dict) else getattr(s, 'snippet', '')) or '')[:300]}"
+        for s in sources[:8]
+    )
+    user_msg = f"FINDINGS:\n{findings[:4000]}\n\nSOURCES:\n{src_summary}"
+
+    try:
+        client = _get_anthropic_client()
+        resp = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=1000,
+            system=_CONTRADICTION_SYSTEM,
+            messages=[{"role": "user", "content": user_msg}],
+        )
+        raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
+        data = json.loads(raw)
+        conflicts = data.get("conflicts", [])
+        failures = [c.get("summary", "") for c in conflicts if c.get("summary")]
+        return GateResult(
+            name="contradiction",
+            passed=not failures,
+            failures=failures,
+        )
+    except Exception as e:
+        log.warning("contradiction_check infra error: %s", e)
+        return GateResult(
+            name="contradiction", passed=True, failures=[],
+            error=str(e),
+        )
