@@ -2,6 +2,24 @@
 
 Korean Slack bot. See [context.md](context.md) for user-facing scope; this file is for Claude Code sessions.
 
+## Architecture (framework alignment)
+
+Kimbiseo's architectural North Star is the **Agentic Framework — 8 Workflows** (L0 Intake → L1 Strategy → L2 Generation fan-out → L3 Cross-Verification gates → L4 Assembly + Human Approval). When planning new work, describe it against framework workflow IDs (W1–W8) and L0–L4 layer names.
+
+- Canonical reference: [.omc/specs/agentic-framework-8-workflows.md](.omc/specs/agentic-framework-8-workflows.md)
+- Adoption plan: [.omc/plans/agentic-framework-adoption.md](.omc/plans/agentic-framework-adoption.md)
+- Existing module → framework slot map: [adoption plan §2](.omc/plans/agentic-framework-adoption.md#2-current-state-mapping-every-existing-module--framework-slot)
+
+Current live workflow: **W7 (Deep Research)** as `services/deep_research.py` (Phase-1 flywheel). All other workflows are dormant or deferred; see [context.md §0](context.md#0-architectural-north-star--agentic-framework-8-workflows) for the full status table.
+
+Architecture conflicts to be resolved before any L0–L4 refactor lands (see [adoption plan §1](.omc/plans/agentic-framework-adoption.md#1-conflict-map--framework-vs-current-product) and §6):
+
+1. **L3 gate synthesis vs. "no bot-side curation"** — the flywheel revision forbade bot-side synthesis; the framework's L3 gates require it. Resolution pending.
+2. **LangGraph vs. Anthropic tool-loop** — the framework names LangGraph; kimbiseo uses an Anthropic-SDK tool-call loop. Default: defer LangGraph until ≥2 workflows need fan-in/fan-out.
+3. **Per-call output-token budget** — every L2 agent must respect the ~8K output cap; long documents are section-streamed by L4, never emitted by one agent.
+
+Note: the legacy `## Architecture` section below describes a pre-flywheel router that was deleted in [docs/superpowers/specs/2026-05-16-kimbiseo-product-redefinition-design.md §3.5](docs/superpowers/specs/2026-05-16-kimbiseo-product-redefinition-design.md). Treat the framework references above as authoritative; the legacy section is being phased out.
+
 ## Commands
 
 ```bash

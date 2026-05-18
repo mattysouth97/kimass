@@ -6,6 +6,27 @@ The bot operates in two modes selected by env var. Legacy mode handles knowledge
 
 ---
 
+## 0. Architectural North Star — Agentic Framework (8 Workflows)
+
+As of 2026-05-18, kimbiseo's architecture is aligned to the **Agentic Framework — 8 Workflows** (L0 Intake → L1 Strategy → L2 Generation fan-out → L3 Cross-Verification gates → L4 Assembly + Human Approval). The canonical reference is [.omc/specs/agentic-framework-8-workflows.md](.omc/specs/agentic-framework-8-workflows.md); the phased adoption plan is [.omc/plans/agentic-framework-adoption.md](.omc/plans/agentic-framework-adoption.md).
+
+**Workflow ID → current implementation status:**
+
+| ID | Workflow | Status |
+|---|---|---|
+| **W1** | RFP Proposal Writing | Dormant (env-gated; resurrection in Phase D after flywheel pause) |
+| **W2** | Competitor & Product Analysis | Not yet built; deferred until W7 ships |
+| **W3** | Market Research & Trend Analysis | Not yet built; deferred until W7 ships |
+| **W4** | Project FRD & Figma Design | Dormant; greenfield rebuild if needed |
+| **W5** | Business Model Canvas Creation | Not built (deferred — no use case) |
+| **W6** | Patent Registration | Not built (deferred — no use case) |
+| **W7** | Deep Research on Topic | **Live** as `services/deep_research.py`; L0–L4 refactor scheduled for Phase C |
+| **W8** | Customer Feedback Analysis | Not built (deferred — no use case) |
+
+The framework is the lens we plan in. The Phase-1 flywheel (research-via-Slack → raw-write to Notion KMS) is W7's MVP. New work is described against the framework's workflow IDs and L0–L4 layer names; existing modules carry framework-slot tags in [.omc/plans/agentic-framework-adoption.md §2](.omc/plans/agentic-framework-adoption.md#2-current-state-mapping-every-existing-module--framework-slot).
+
+---
+
 ## Required tasks
 
 The full set of things kimbiseo is expected to do, grouped by capability area. Each task maps to one or more tools registered in [prompts/tools.py](prompts/tools.py).
