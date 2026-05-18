@@ -351,3 +351,79 @@ def test_gates_run_after_synthesis_and_result_stores_outcomes(monkeypatch):
     assert len(result.gates) == 2
     assert result.gates[0].name == "citation"
     assert result.gates[1].name == "contradiction"
+
+
+def test_evidence_gate_failure_blocks_kms_write(monkeypatch):
+    from services import deep_research, dr_gates
+
+    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
+    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "stuff (출처: ghost.net)")
+
+    kms_calls = []
+    monkeypatch.setattr(deep_research, "_round_capture_to_kms",
+                        lambda **kw: kms_calls.append(kw) or MagicMock())
+    monkeypatch.setattr(dr_gates, "citation_check",
+                        lambda **kw: dr_gates.GateResult(name="citation", passed=False,
+                                                        failures=["ghost.net"]))
+    monkeypatch.setattr(dr_gates, "contradiction_check",
+                        lambda **kw: dr_gates.GateResult(name="contradiction", passed=True))
+
+    result = deep_research.deep_research(
+        query="x", ctx={"user_id": "U1"},
+        progress_callback=lambda p: None, tier="normal",
+    )
+    assert len(kms_calls) == 0
+    assert result.partial is True
+    assert result.error and "gate_block" in result.error
+    assert result.kms_page is None
+
+
+def test_gate_infra_error_does_NOT_block_kms_write(monkeypatch):
+    """Advisory contract — gate-LLM error is non-blocking."""
+    from services import deep_research, dr_gates
+
+    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
+    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    kms_calls = []
+    monkeypatch.setattr(deep_research, "_round_capture_to_kms",
+                        lambda **kw: kms_calls.append(kw) or MagicMock())
+    # Gate returns passed=False BUT with error set → treat as advisory pass
+    monkeypatch.setattr(dr_gates, "citation_check",
+                        lambda **kw: dr_gates.GateResult(name="citation", passed=False,
+                                                        failures=[], error="LLM down"))
+    monkeypatch.setattr(dr_gates, "contradiction_check",
+                        lambda **kw: dr_gates.GateResult(name="contradiction", passed=True))
+
+    result = deep_research.deep_research(
+        query="x", ctx={"user_id": "U1"},
+        progress_callback=lambda p: None, tier="normal",
+    )
+    assert len(kms_calls) == 1  # KMS write happened despite gate "failure"
+    assert result.kms_page is not None
+
+
+def test_gate_override_in_ctx_forces_kms_write(monkeypatch):
+    from services import deep_research, dr_gates
+
+    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
+    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    capture_calls = []
+    monkeypatch.setattr(deep_research, "_round_capture_to_kms",
+                        lambda **kw: capture_calls.append(kw) or MagicMock())
+    monkeypatch.setattr(dr_gates, "citation_check",
+                        lambda **kw: dr_gates.GateResult(name="citation", passed=False,
+                                                        failures=["ghost.net"]))
+    monkeypatch.setattr(dr_gates, "contradiction_check",
+                        lambda **kw: dr_gates.GateResult(name="contradiction", passed=True))
+
+    result = deep_research.deep_research(
+        query="x", ctx={"user_id": "U1", "gate_override": True},
+        progress_callback=lambda p: None, tier="normal",
+    )
+    assert len(capture_calls) == 1
+    assert "gate_override" in capture_calls[0]
+    assert capture_calls[0]["gate_override"] == ["citation"]
+    assert result.kms_page is not None

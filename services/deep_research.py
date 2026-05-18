@@ -248,28 +248,38 @@ def deep_research(
             _dr_gates_mod.contradiction_check(findings=synthesis, sources=sources)
         )
 
-    # Round 4 — capture to KMS (always runs to preserve any partial work)
-    progress_callback(
-        ProgressUpdate(
-            round_num=4,
-            total=4,
-            status="캡처 및 KMS 기록" if not partial else "부분 결과 KMS 기록",
+    # L4 — assembly & KMS write (gate-aware branching)
+    # Evidence failures: passed=False AND error is None → block unless override
+    evidence_failures = [g for g in gate_results if not g.passed and g.error is None]
+    override = bool(ctx.get("gate_override"))
+
+    kms_page = None
+    if evidence_failures and not override:
+        # Block KMS write; surface failure
+        partial = True
+        err = err or f"gate_block:{','.join(g.name for g in evidence_failures)}"
+    else:
+        progress_callback(
+            ProgressUpdate(
+                round_num=4, total=4,
+                status="캡처 및 KMS 기록" if not partial else "부분 결과 KMS 기록",
+            )
         )
-    )
-    try:
-        kms_page = _round_capture_to_kms(
-            query=query,
-            synthesis=synthesis or _partial_synthesis(query, sources, fetched),
-            sources=sources,
-            kms_cross_ref=kms_cross_ref,
-            ctx=ctx,
-            tier=tier,
-            partial=partial,
-        )
-    except Exception as e:
-        log.warning("deep_research_kms_write_failed err=%s", e)
-        kms_page = None
-        err = err or f"round4: {e}"
+        override_names = [g.name for g in evidence_failures] if override and evidence_failures else None
+        try:
+            kms_page = _round_capture_to_kms(
+                query=query,
+                synthesis=synthesis or _partial_synthesis(query, sources, fetched),
+                sources=sources,
+                kms_cross_ref=kms_cross_ref,
+                ctx=ctx,
+                tier=tier,
+                partial=partial,
+                gate_override=override_names,
+            )
+        except Exception as e:
+            log.warning("deep_research_kms_write_failed err=%s", e)
+            err = err or f"round4: {e}"
 
     return ResearchResult(
         synthesis=synthesis,
@@ -363,6 +373,7 @@ def _round_capture_to_kms(
     ctx: dict,
     tier: str,
     partial: bool,
+    gate_override: "list[str] | None" = None,
 ) -> Any:
     """Round 4 — write raw structured research session page to KMS."""
     inputs = ["Web"]
@@ -404,6 +415,7 @@ def _round_capture_to_kms(
         sources=source_dicts,
         raw_notes_md=synthesis,
         original_link=ctx.get("thread_url", ""),
+        gate_override=gate_override,
     )
 
 

@@ -146,3 +146,11 @@ def test_existing_notion_kb_api_preserved():
     ]
     found_any = any(hasattr(notion_kb, sym) for sym in existing_symbols)
     assert found_any, "Existing notion_kb API symbols missing — regression"
+
+
+def test_kms_record_research_session_accepts_gate_override_kwarg():
+    """Phase C contract: gate_override is an accepted kwarg."""
+    import inspect
+    from services.notion_kb import kms_record_research_session
+    sig = inspect.signature(kms_record_research_session)
+    assert "gate_override" in sig.parameters
