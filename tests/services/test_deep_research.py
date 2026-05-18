@@ -138,6 +138,7 @@ def test_dr_w7_respects_wall_clock_cap(monkeypatch):
         tier="normal",
     )
     assert result.partial is True
+    assert result.kms_page is not None, "L4 must always run to preserve partial-result KMS write"
     l3_emitted = any(p.round_num == 4 for p in progress_calls)
     assert not l3_emitted, "L3 progress should not fire when synthesis is empty"
 

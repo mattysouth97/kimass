@@ -304,10 +304,7 @@ def deep_research(
 
 def _round_synthesize(query: str, sources: list, fetched: list) -> str:
     """LLM synthesis call. Output budgeted to 6000 tokens to stay under per-call cap."""
-    import os
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+    client = _get_anthropic_client()
     system = (
         "당신은 한국어 리서치 어시스턴트입니다. "
         "주어진 출처들을 종합하여 마크다운 형식의 분석을 작성하세요. "
