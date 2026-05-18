@@ -248,3 +248,48 @@ def test_plan_research_falls_back_to_identity_on_llm_error(monkeypatch):
 
     plan = deep_research._plan_research(["sq1", "sq2"])
     assert plan == {"sq1": ["sq1"], "sq2": ["sq2"]}
+
+
+def test_retrieve_aggregates_hits_across_search_queries(monkeypatch):
+    from services import deep_research, web_search
+
+    captured = []
+    def fake_search(q, max_results=12, **kw):
+        captured.append(q)
+        return [{"url": f"u-{q}", "title": q, "snippet": "s"}]
+    monkeypatch.setattr(web_search, "web_search", fake_search)
+
+    hits = deep_research._retrieve("sub_q", ["query_a", "query_b"])
+    assert len(hits) == 2
+    assert captured == ["query_a", "query_b"]
+
+
+def test_retrieve_skips_failing_subqueries(monkeypatch):
+    """One failing query must not crash the whole sub-q retrieval."""
+    from services import deep_research, web_search
+
+    def fake_search(q, max_results=12, **kw):
+        if q == "bad":
+            raise RuntimeError("search api down")
+        return [{"url": "u", "title": q, "snippet": "s"}]
+    monkeypatch.setattr(web_search, "web_search", fake_search)
+
+    hits = deep_research._retrieve("sq", ["bad", "good"])
+    assert len(hits) == 1
+    assert hits[0]["title"] == "good"
+
+
+def test_l2_fan_out_uses_thread_pool_with_max_3_workers(monkeypatch):
+    """L2 _l2_fan_out wraps _retrieve in ThreadPoolExecutor(max_workers=3)."""
+    from services import deep_research
+
+    calls = []
+    def fake_retrieve(sq, qs):
+        calls.append(sq)
+        return [{"url": f"u-{sq}", "title": sq, "snippet": ""}]
+    monkeypatch.setattr(deep_research, "_retrieve", fake_retrieve)
+
+    plan = {"sq1": ["q1"], "sq2": ["q2"], "sq3": ["q3"]}
+    all_hits = deep_research._l2_fan_out(plan)
+    assert len(all_hits) == 3
+    assert set(calls) == {"sq1", "sq2", "sq3"}

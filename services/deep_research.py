@@ -20,6 +20,7 @@ with more specific queries per source URL as a best-effort enrichment step.
 """
 from __future__ import annotations
 
+import concurrent.futures as _cf
 import logging
 import time
 from dataclasses import dataclass, field
@@ -101,6 +102,39 @@ def _plan_research(sub_qs: list[str]) -> dict[str, list[str]]:
     except Exception as e:
         log.info("_plan_research fallback: %s", e)
         return {q: [q] for q in sub_qs}
+
+
+def _retrieve(sub_q: str, search_queries: list[str]) -> list[dict]:
+    """L2 retrieve agent: run web_search per query and aggregate hits."""
+    hits: list[dict] = []
+    for q in search_queries:
+        try:
+            results = _web_search_module.web_search(q, max_results=8)
+            for r in results:
+                if isinstance(r, dict):
+                    hits.append(r)
+                else:
+                    hits.append({
+                        "url": getattr(r, "url", ""),
+                        "title": getattr(r, "title", ""),
+                        "snippet": getattr(r, "snippet", ""),
+                    })
+        except Exception as e:
+            log.info("_retrieve sub-query failed q=%s err=%s", q, e)
+    return hits
+
+
+def _l2_fan_out(plan: dict[str, list[str]]) -> list[dict]:
+    """L2 fan-out: run _retrieve in parallel across sub-questions. Max 3 workers."""
+    all_hits: list[dict] = []
+    with _cf.ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(_retrieve, sq, qs): sq for sq, qs in plan.items()}
+        for fut in _cf.as_completed(futures):
+            try:
+                all_hits.extend(fut.result())
+            except Exception as e:
+                log.info("_l2_fan_out sub-q failed: %s", e)
+    return all_hits
 
 
 @dataclass
