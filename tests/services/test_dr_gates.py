@@ -25,3 +25,30 @@ def test_force_error_env_flag_returns_passed_true_with_error(monkeypatch):
     assert result.passed is True
     assert result.error is not None
     assert "force_error" in result.error.lower()
+
+
+def test_citation_check_passes_when_all_citations_have_sources():
+    from services.dr_gates import citation_check
+    findings = "BEMS 시장은 성장 중 (출처: example.com)"
+    sources = [{"url": "https://example.com/article", "title": "T"}]
+    result = citation_check(findings=findings, sources=sources)
+    assert result.passed is True
+    assert result.failures == []
+    assert result.error is None
+
+
+def test_citation_check_fails_when_citation_has_no_source():
+    from services.dr_gates import citation_check
+    findings = "사실 1 (출처: trusted.com). 사실 2 (출처: ghost.net)."
+    sources = [{"url": "https://trusted.com/x", "title": "T"}]
+    result = citation_check(findings=findings, sources=sources)
+    assert result.passed is False
+    assert "ghost.net" in result.failures
+    assert result.error is None
+
+
+def test_citation_check_empty_findings_passes():
+    """Nothing to check → no failures (passed=True)."""
+    from services.dr_gates import citation_check
+    result = citation_check(findings="", sources=[])
+    assert result.passed is True

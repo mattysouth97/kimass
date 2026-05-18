@@ -16,9 +16,21 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 log = logging.getLogger(__name__)
+
+_CITATION_RE = re.compile(r"\(출처:\s*([^)]+?)\)")
+
+
+def _domain_of(url: str) -> str:
+    try:
+        netloc = urlparse(url).netloc
+        return netloc.lower().lstrip("www.")
+    except Exception:
+        return ""
 
 
 @dataclass
@@ -40,8 +52,29 @@ def citation_check(*, findings: str, sources: list) -> GateResult:
             name="citation", passed=True, failures=[],
             error="force_error (KIMBISEO_DR_GATE_FORCE_ERROR=citation)",
         )
-    # Real check lands in Task 3
-    return GateResult(name="citation", passed=True, failures=[])
+
+    if not findings:
+        return GateResult(name="citation", passed=True, failures=[])
+
+    source_domains = set()
+    for s in sources:
+        url = s.get("url") if isinstance(s, dict) else getattr(s, "url", "")
+        d = _domain_of(url)
+        if d:
+            source_domains.add(d)
+
+    unsourced: list = []
+    for m in _CITATION_RE.finditer(findings):
+        cited = m.group(1).strip().lower().lstrip("www.")
+        if cited and cited not in source_domains:
+            if cited not in unsourced:
+                unsourced.append(cited)
+
+    return GateResult(
+        name="citation",
+        passed=not unsourced,
+        failures=unsourced,
+    )
 
 
 def contradiction_check(*, findings: str, sources: list) -> GateResult:
