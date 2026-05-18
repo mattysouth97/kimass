@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from services import dr_gates as _dr_gates_mod
 from services import notion_kb
 from services import web_search as _web_search_module
 
@@ -237,6 +238,16 @@ def deep_research(
             err = f"round3: {e}"
             synthesis = _partial_synthesis(query, sources, fetched)
 
+    # L3 — advisory gates (run regardless of partial; record results)
+    gate_results: list = []
+    if synthesis:
+        gate_results.append(
+            _dr_gates_mod.citation_check(findings=synthesis, sources=sources)
+        )
+        gate_results.append(
+            _dr_gates_mod.contradiction_check(findings=synthesis, sources=sources)
+        )
+
     # Round 4 — capture to KMS (always runs to preserve any partial work)
     progress_callback(
         ProgressUpdate(
@@ -266,6 +277,7 @@ def deep_research(
         sources=sources,
         partial=partial,
         error=err,
+        gates=gate_results,
     )
 
 

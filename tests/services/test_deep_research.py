@@ -322,3 +322,32 @@ def test_detect_gaps_returns_empty_on_llm_error(monkeypatch):
 
     gaps = deep_research._detect_gaps(findings="x", sub_qs=["sq1"])
     assert gaps == []
+
+
+def test_gates_run_after_synthesis_and_result_stores_outcomes(monkeypatch):
+    from services import deep_research, dr_gates
+
+    monkeypatch.setattr(deep_research, "_round_broad_search", lambda q: [_Hit("u1", "t1", "s1")])
+    monkeypatch.setattr(deep_research, "_round_deep_fetch", lambda hits: [])
+    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "synthesis output")
+    monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: MagicMock())
+
+    captured_gates = []
+    def fake_cite(*, findings, sources):
+        g = dr_gates.GateResult(name="citation", passed=True, failures=[])
+        captured_gates.append(g)
+        return g
+    def fake_contra(*, findings, sources):
+        g = dr_gates.GateResult(name="contradiction", passed=True, failures=[])
+        captured_gates.append(g)
+        return g
+    monkeypatch.setattr(dr_gates, "citation_check", fake_cite)
+    monkeypatch.setattr(dr_gates, "contradiction_check", fake_contra)
+
+    result = deep_research.deep_research(
+        query="x", ctx={"user_id": "U1"},
+        progress_callback=lambda p: None, tier="normal",
+    )
+    assert len(result.gates) == 2
+    assert result.gates[0].name == "citation"
+    assert result.gates[1].name == "contradiction"
