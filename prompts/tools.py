@@ -370,8 +370,9 @@ _KMS_TOOLS = [
         "name": "deep_research",
         "description": (
             "특정 주제에 대해 다단계 심층 조사를 실행합니다. "
-            "4단계 (광범위 검색 → 핵심 소스 심층 조사 → 종합 분석 → KMS 기록) "
+            "5단계 L0~L4 파이프라인 (질문 분해 → 조사 계획 → 병렬 조사 · 종합 → 인용·모순 검증 → KMS 기록) "
             "로 진행되며, 단계별 진행 상황이 Slack 스레드에 표시됩니다. "
+            "L3 검증에서 인용 오류 또는 출처 모순이 발견되면 KMS 기록 전에 사용자에게 [강제 기록] 옵션을 제시합니다. "
             "전체 약 3~5분 소요. 결과는 raw 형식으로 KMS에 자동 저장됩니다 "
             "(KMS의 KMSLinter/PageReviser가 비동기로 요약·태그를 추가합니다). "
             "tier='deep'은 KMS도 cross-reference하고, tier='normal'은 web만 조사합니다."
