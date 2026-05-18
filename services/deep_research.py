@@ -137,6 +137,35 @@ def _l2_fan_out(plan: dict[str, list[str]]) -> list[dict]:
     return all_hits
 
 
+_GAP_SYSTEM = (
+    "You are an evidence reviewer. Given research findings and a list of original "
+    "sub-questions, return JSON {\"gaps\": [\"<sub-q with weak/missing evidence>\", ...]}. "
+    "Include a sub-question only if its evidence is materially weak. Empty list is fine. "
+    "Respond with strict JSON only."
+)
+
+
+def _detect_gaps(*, findings: str, sub_qs: list[str]) -> list[str]:
+    """L2 gap-detection: identify sub-qs that need a second retrieval pass."""
+    try:
+        client = _get_anthropic_client()
+        resp = client.messages.create(
+            model="claude-sonnet-4-5",
+            max_tokens=500,
+            system=_GAP_SYSTEM,
+            messages=[{"role": "user", "content": _json.dumps({
+                "findings": findings[:3000],
+                "sub_qs": sub_qs,
+            }, ensure_ascii=False)}],
+        )
+        raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
+        data = _json.loads(raw)
+        return [str(g) for g in data.get("gaps", []) if g in sub_qs]
+    except Exception as e:
+        log.info("_detect_gaps fallback: %s", e)
+        return []
+
+
 @dataclass
 class ProgressUpdate:
     round_num: int

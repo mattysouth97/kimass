@@ -293,3 +293,32 @@ def test_l2_fan_out_uses_thread_pool_with_max_3_workers(monkeypatch):
     all_hits = deep_research._l2_fan_out(plan)
     assert len(all_hits) == 3
     assert set(calls) == {"sq1", "sq2", "sq3"}
+
+
+def test_detect_gaps_returns_subq_list_with_weak_evidence(monkeypatch):
+    from services import deep_research
+
+    payload = '{"gaps": ["sq2"]}'
+    class _FakeResp:
+        content = [type("B", (), {"text": payload})()]
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _FakeResp()
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+
+    gaps = deep_research._detect_gaps(findings="...", sub_qs=["sq1", "sq2"])
+    assert gaps == ["sq2"]
+
+
+def test_detect_gaps_returns_empty_on_llm_error(monkeypatch):
+    from services import deep_research
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): raise RuntimeError("down")
+    monkeypatch.setattr(deep_research, "_get_anthropic_client", lambda: _FakeClient())
+
+    gaps = deep_research._detect_gaps(findings="x", sub_qs=["sq1"])
+    assert gaps == []
