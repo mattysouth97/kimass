@@ -251,9 +251,9 @@ def deep_research(
             partial = True
 
     # L3 — advisory gates (run regardless of partial; record results)
-    progress_callback(ProgressUpdate(round_num=4, total=5, status="인용·모순 검증"))
     gate_results: list = []
     if synthesis:
+        progress_callback(ProgressUpdate(round_num=4, total=5, status="인용·모순 검증"))
         gate_results.append(
             _dr_gates_mod.citation_check(findings=synthesis, sources=sources)
         )

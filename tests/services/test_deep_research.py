@@ -131,12 +131,15 @@ def test_dr_w7_respects_wall_clock_cap(monkeypatch):
     monkeypatch.setattr(deep_research, "_round_capture_to_kms", lambda **kw: MagicMock())
     monkeypatch.setattr(deep_research, "WALL_CLOCK_CAP_SECONDS", 0.01)
 
+    progress_calls = []
     result = deep_research.deep_research(
         query="x", ctx={"user_id": "U1"},
-        progress_callback=lambda p: None,
+        progress_callback=lambda p: progress_calls.append(p),
         tier="normal",
     )
     assert result.partial is True
+    l3_emitted = any(p.round_num == 4 for p in progress_calls)
+    assert not l3_emitted, "L3 progress should not fire when synthesis is empty"
 
 
 def test_dr_w7_passes_tier_inputs_to_kms_write(monkeypatch):
