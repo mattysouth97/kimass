@@ -88,8 +88,10 @@ def _anthropic_web_search(query: str, max_results: int, locale: str) -> list[dic
     # and Anthropic's infrastructure performs the search.
     try:
         message = client.messages.create(
-            model="claude-haiku-4-5-20251120",  # cheapest model; result quality
-            # is determined by Anthropic's search infra, not the model tier
+            model="claude-haiku-4-5",  # cheapest model; result quality is
+            # determined by Anthropic's search infra, not the model tier.
+            # Use the unpinned alias (matches convention in deep_research.py
+            # and dr_gates.py) so this survives Haiku point releases.
             max_tokens=2048,
             messages=[{"role": "user", "content": query}],
             tools=[{"type": _ANTHROPIC_WEB_SEARCH_TOOL_NAME, "name": "web_search"}],
