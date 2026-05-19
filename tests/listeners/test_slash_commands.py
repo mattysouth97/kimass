@@ -584,3 +584,38 @@ def test_structured_log_line_emitted_per_invocation(caplog):
     assert "outcome=ok" in msg
     assert "channel=C1" in msg
     assert "user=U1" in msg
+
+
+def test_capture_url_failure_redacts_token_even_across_truncation_boundary():
+    """Regression: tokens that span the 200-char truncation boundary must
+    still be redacted. Sanitize THEN truncate, not slice THEN sanitize."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    # Construct an error message where a Notion token lands at char 195-220
+    # — after the 200-char slice, but BEFORE if we sanitize first.
+    padding = "x" * 190
+    error_msg = f"403 forbidden: {padding} ntn_secret_abc123def456ghi789"
+
+    with patch(
+        "listeners.slash_commands.web_fetch.fetch",
+        side_effect=RuntimeError(error_msg),
+    ):
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture https://api.example.com/x",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    posted = client.chat_postMessage.call_args.kwargs["text"]
+    # Even though the token would land at the truncation boundary, the
+    # token prefix MUST NOT appear in the posted message.
+    assert "ntn_secret_a" not in posted, posted
+    assert "ntn_secret" not in posted, posted

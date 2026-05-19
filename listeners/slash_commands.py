@@ -251,9 +251,12 @@ def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
             original_link = normalized
             author_id = command["user_id"]
         except (RuntimeError, ValueError) as e:
-            _post_error(
-                client, command,
-                f"❌ URL 가져오기 실패: {str(e)[:200]} — KMS에 저장하지 않았습니다.",
+            # Sanitize THEN truncate — slicing first could cut mid-token and
+            # leak the prefix past the redactor's regex match.
+            sanitized = _sanitize(str(e))[:200]
+            client.chat_postMessage(
+                channel=command["channel_id"],
+                text=f"❌ URL 가져오기 실패: {sanitized} — KMS에 저장하지 않았습니다.",
             )
             return
     elif kind == "text":
@@ -289,11 +292,13 @@ def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
     except Exception as e:
         # Post the error in-thread so it lands under the "📎 캡처 중…" ack
         # instead of polluting the channel root via the outer handler.
-        # Route through _sanitize so tokens/URLs don't leak to Slack.
+        # Sanitize THEN truncate — slicing first could cut mid-token and
+        # leak the prefix past the redactor's regex match.
+        sanitized = _sanitize(str(e))[:200]
         client.chat_postMessage(
             channel=command["channel_id"],
             thread_ts=thread_ts,
-            text=f"❌ KMS 저장 실패: {_sanitize(str(e)[:200])}",
+            text=f"❌ KMS 저장 실패: {sanitized}",
         )
         return
 
