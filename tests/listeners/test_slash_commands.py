@@ -525,3 +525,62 @@ def test_permalink_regex_rejects_non_16_digit_timestamps():
     assert _SLACK_PERMALINK_RE.match(
         "https://w.slack.com/archives/C1/p12345678901234567"
     ) is None
+
+
+def test_url_fetch_failure_redacts_secrets_in_error_message():
+    """A fetch failure that surfaces a Notion-token-shaped string must NOT
+    appear unredacted in the Slack-posted error. Reuses the agent's
+    _sanitize_tool_error redactor."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    with patch(
+        "listeners.slash_commands.web_fetch.fetch",
+        side_effect=RuntimeError("403 ntn_secret_abc123 unauthorized"),
+    ):
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture https://api.example.com/x",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    posted = client.chat_postMessage.call_args.kwargs["text"]
+    assert "ntn_secret_abc123" not in posted
+
+
+def test_structured_log_line_emitted_per_invocation(caplog):
+    """Each invocation should emit one INFO log line with structured fields."""
+    import logging
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    with patch("listeners.slash_commands.agent_run", return_value="답변"), \
+         patch(
+             "listeners.slash_commands.run_with_heartbeat",
+             side_effect=lambda s, f: f(),
+         ), caplog.at_level(logging.INFO, logger="kimbiseo.slash_commands"):
+        handler(
+            ack=MagicMock(),
+            command={"text": "ask hello", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    matching = [
+        r for r in caplog.records
+        if "slash command" in r.getMessage() and "ask" in r.getMessage()
+    ]
+    assert len(matching) == 1, [r.getMessage() for r in caplog.records]
+    msg = matching[0].getMessage()
+    assert "outcome=ok" in msg
+    assert "channel=C1" in msg
+    assert "user=U1" in msg

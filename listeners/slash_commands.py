@@ -13,11 +13,16 @@ register_slash_commands(app) attaches handlers; app.py calls it once.
 
 import logging
 import re
+import time
 from datetime import datetime, timezone
 from typing import Any
 
 from services import web_fetch
-from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
+from services.agent import (
+    run as agent_run,
+    BLOCKS_POSTED_SENTINEL,
+    _sanitize_tool_error,
+)
 from services.notion_kb import kms_record_slack_thread
 from services.slack_feedback import run_with_heartbeat
 from slack_sdk.errors import SlackApiError
@@ -111,9 +116,24 @@ def _post_usage(client: Any, command: dict) -> None:
     )
 
 
+def _sanitize(msg: str) -> str:
+    """Redact tokens and URLs from an error string using the agent's redactor.
+
+    Wraps _sanitize_tool_error (which expects an exception) so callers can
+    pass a plain string without repeating the StubErr dance.
+    """
+    class _StubErr(Exception):
+        pass
+
+    result = _sanitize_tool_error("slash", _StubErr(msg))
+    prefix = "Tool slash failed: "
+    return result[len(prefix):] if result.startswith(prefix) else result
+
+
 def _post_error(client: Any, command: dict, msg: str) -> None:
-    """In-channel error reply. Caller is responsible for sanitization."""
-    client.chat_postMessage(channel=command["channel_id"], text=msg)
+    """In-channel error reply. Passes msg through the agent's redactor so
+    tokens/URLs don't leak to Slack."""
+    client.chat_postMessage(channel=command["channel_id"], text=_sanitize(msg))
 
 
 def _run_agent_in_thread(
@@ -269,10 +289,11 @@ def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
     except Exception as e:
         # Post the error in-thread so it lands under the "📎 캡처 중…" ack
         # instead of polluting the channel root via the outer handler.
+        # Route through _sanitize so tokens/URLs don't leak to Slack.
         client.chat_postMessage(
             channel=command["channel_id"],
             thread_ts=thread_ts,
-            text=f"❌ KMS 저장 실패: {str(e)[:200]}",
+            text=f"❌ KMS 저장 실패: {_sanitize(str(e)[:200])}",
         )
         return
 
@@ -328,10 +349,9 @@ def register_slash_commands(app: Any) -> None:
     def handle_kimbiseo_command(ack, command, client, respond, logger):
         # MUST be line 1: Slack's 3-sec ack window is hard physics.
         ack()
+        started = time.perf_counter()
         subcommand, args = _parse_subcommand(command.get("text", ""))
-        if subcommand not in {"ask", "research", "capture"}:
-            _post_usage(client, command)
-            return
+        outcome = "ok"
         try:
             if subcommand == "ask":
                 _handle_ask(client, command, args, logger)
@@ -341,6 +361,19 @@ def register_slash_commands(app: Any) -> None:
                 _handle_capture(client, command, args, logger)
             else:
                 _post_usage(client, command)
+                outcome = "usage"
         except Exception:
+            outcome = "error"
             logger.exception("slash command failure")
             _post_error(client, command, "❌ 처리 중 오류가 발생했습니다.")
+        finally:
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            _log.info(
+                "slash command %s: channel=%s user=%s args=%r duration_ms=%d outcome=%s",
+                subcommand or "(none)",
+                command.get("channel_id", ""),
+                command.get("user_id", ""),
+                (args or "")[:120],
+                duration_ms,
+                outcome,
+            )
