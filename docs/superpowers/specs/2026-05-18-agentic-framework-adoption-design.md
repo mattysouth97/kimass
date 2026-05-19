@@ -73,6 +73,8 @@ These are non-negotiable; they shaped the May-16 product redefinition and they s
 | Slack wall-clock attention budget (~5 min) | Any workflow with longer wall-clock target (W1 ≥10 min; W6 ≥10 min) needs progress callbacks via `response_blocks.progress_update_card()` between layers. |
 | One user (the developer) | No multi-tenant assumptions, no per-user quotas, no rate-limiting infra. Same flywheel-spec lockdown. |
 | Reactive-only | No scheduled jobs. Same flywheel-spec lockdown. |
+| LLM citation hallucination on strong-association domains | Synthesis uses Sonnet 4.5 (more literal constraint-following than Opus 4.7) AND output passes through `strip_unsourced_citations` before L3. Belt and suspenders — neither alone was sufficient in Phase C verification. |
+| Notion 2024+ data_sources API | Properties live on `data_source`, not on `database`. KMS writes use `parent={"data_source_id": …}`; `_kms_data_source_id()` resolves either form via `data_sources.retrieve` with a `databases.retrieve` fallback. KMS database schema must be bootstrapped via `scripts/bootstrap_kms_schema.py` before the first write. |
 
 ### 3.4 Component boundaries (W7 first refactor)
 
@@ -99,6 +101,9 @@ These are non-negotiable; they shaped the May-16 product redefinition and they s
 │       → findings per sub-q                                  │
 │   2d. _detect_gaps(findings)            [serial, 1 LLM call]│
 │       → re-search candidates (optional one-shot retry of 2a)│
+│ L2.5: dr_gates.strip_unsourced_citations(synthesis, sources)│
+│       → strip (출처: <domain>) tokens whose domain isn't in  │
+│         the source list (LLM hallucination cleanup)          │
 │ L3: gates run in series, mutually independent:              │
 │     - dr_gates.citation_check       → pass/fail + bad refs  │
 │     - dr_gates.contradiction_check  → pass/fail + conflicts │
@@ -107,7 +112,7 @@ These are non-negotiable; they shaped the May-16 product redefinition and they s
 └─────────────────────────────────────────────────────────────┘
 ```
 
-Only step 2a is genuinely fan-out parallel (per the framework's "Retrieval Agents (parallel)" row in W7). Steps 2b–2d are L2 specialist agents in the framework's sense (Source Evaluation / Synthesis / Gap Detection) but run as serial LLM calls because each consumes the previous step's full output — fanning them out would force a second consolidation pass and add latency.
+Only step 2a is genuinely fan-out parallel (per the framework's "Retrieval Agents (parallel)" row in W7). Steps 2b–2d are L2 specialist agents in the framework's sense (Source Evaluation / Synthesis / Gap Detection) but run as serial LLM calls because each consumes the previous step's full output — fanning them out would force a second consolidation pass and add latency. The L2.5 self-clean pass between L2 and L3 was added during Phase C live verification (§6.3 evidence): the synthesis model routinely emits plausible-but-unsourced citations like (출처: kpmg.com) drawn from training data, which without the strip would trigger the L3 citation gate on virtually every clean query. The gate remains as a backstop; the strip is the routine workhorse.
 
 New file: **`services/dr_gates.py`** — two functions, one per gate. Both consume the `findings` + `sources` outputs from L2 and emit `GateResult(passed: bool, failures: list)`. No narrative report (per Q1, W7 stays raw-write).
 
@@ -136,6 +141,14 @@ New file: **`services/dr_gates.py`** — two functions, one per gate. Both consu
    - _evaluate_sources(all_evidence) → quality scores
    - _synthesize(...) → findings per sub-q (each ≤ 2K tokens)
    - _detect_gaps(findings) → optional one-shot re-search
+5.5. **L2.5 — Self-clean**: `dr_gates.strip_unsourced_citations(synthesis, sources)`
+   removes any `(출처: <domain>)` token whose domain isn't in the source list.
+   Multi-domain citations like `(출처: foo.com, bar.com)` are split per-domain;
+   sourced ones survive as separate parentheses, unsourced ones are dropped.
+   Without this pass the L3 citation gate fires on virtually every clean query
+   because Sonnet 4.5 still occasionally cites strong-association Korean
+   institutional domains (kpmg.com, kisti.re.kr) from training data — see
+   spec §6.3 verification evidence.
 6. L3: gates (independent, serial; both must pass for automatic L4 KMS write)
    - progress_callback → Slack: "4/5 인용·모순 검증"
    - dr_gates.citation_check(findings, sources) → GateResult
@@ -250,3 +263,11 @@ Speculative workflows (W4, W5, W6, W8) are documented but explicitly not on the 
 ## 11. Changelog
 
 - **2026-05-18**: Initial draft. Brainstorming-skill gate satisfied by user's blanket acceptance of Q1–Q4 recommendations. Auto-approved via session-level authorization. Next: writing-plans skill produces Phase C implementation plan.
+- **2026-05-19**: Post-verification updates documenting decisions taken during the 8 live verification runs that the original spec did not anticipate:
+  - L2.5 self-clean step (`strip_unsourced_citations`) added between L2 synthesis and L3 gates. The L3 gate alone wasn't sufficient because Sonnet 4.5 still hallucinates strong-association Korean institutional domains on virtually every clean query.
+  - Synthesis model swapped from Opus 4.7 to Sonnet 4.5. Opus's enrichment behavior was a feature pre-gate but a bug post-gate.
+  - Notion 2024+ `data_sources` API migration: `notion_kb.py` updated to use `parent={"data_source_id": …}` and `client.data_sources.query`. New `_kms_data_source_id()` resolver handles either ID form (database_id or data_source_id) via fallback.
+  - `services/web_search.py` model alias fixed: `claude-haiku-4-5-20251120` (nonexistent) → `claude-haiku-4-5` (unpinned alias).
+  - `contradiction_check` empty-response handling: empty LLM body is now treated as "no contradictions found" instead of triggering the advisory infra-error path on every production run.
+  - KMS schema bootstrap dependency added: `scripts/bootstrap_kms_schema.py` creates the 6 required non-title properties (Source, Participants, Date, Original Link, AI Summary, Tags) via `data_sources.update`. Required one-time setup per KMS database.
+  - See commits: ad432d4, d1e8c27, 0c6f801, 25ca39d, 2e8b63f.
