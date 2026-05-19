@@ -20,6 +20,7 @@ from services import web_fetch
 from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
 from services.notion_kb import kms_record_slack_thread
 from services.slack_feedback import run_with_heartbeat
+from slack_sdk.errors import SlackApiError
 
 _log = logging.getLogger("kimbiseo.slash_commands")
 
@@ -31,10 +32,13 @@ _USAGE_TEXT = (
 )
 
 
-# Slack permalink shape: workspace.slack.com/archives/{C|D|G}<id>/p<ts>
+# Slack permalink shape: workspace.slack.com/archives/{C|D|G}<id>/p<16-digit-ts>
+# Timestamp is always 10 seconds + 6 microseconds = 16 digits; the trailing $
+# anchor ensures a 17+-digit string does not prefix-match, keeping the
+# dotted-form conversion in _resolve_permalink_to_text safe.
 # C = public channel, D = DM, G = private channel/mpim
 _SLACK_PERMALINK_RE = re.compile(
-    r"https://[a-zA-Z0-9.-]+\.slack\.com/archives/([CDG][A-Z0-9]+)/p(\d+)"
+    r"https://[a-zA-Z0-9.-]+\.slack\.com/archives/([CDG][A-Z0-9]+)/p(\d{16})$"
 )
 _URL_RE = re.compile(r"^https?://", re.IGNORECASE)
 
@@ -82,8 +86,11 @@ def _resolve_permalink_to_text(client: Any, permalink: str) -> dict | None:
             "ts": msg.get("ts", ts),
             "channel_id": channel_id,
         }
-    except Exception as e:
-        _log.warning(f"_resolve_permalink_to_text failed: {type(e).__name__}: {str(e)[:120]}")
+    except (SlackApiError, KeyError, AttributeError) as e:
+        _log.warning(
+            "_resolve_permalink_to_text failed: %s: %s",
+            type(e).__name__, str(e)[:120],
+        )
         return None
 
 

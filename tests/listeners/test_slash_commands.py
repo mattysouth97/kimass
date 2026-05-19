@@ -507,3 +507,21 @@ def test_capture_permalink_resolve_failure_falls_through_to_url_kind():
     # User sees a clear error
     error_post = client.chat_postMessage.call_args.kwargs["text"]
     assert "❌" in error_post
+
+
+def test_permalink_regex_rejects_non_16_digit_timestamps():
+    """The permalink regex requires exactly 16-digit timestamps to keep
+    the ts slice in _resolve_permalink_to_text safe."""
+    from listeners.slash_commands import _SLACK_PERMALINK_RE
+    # Valid 16-digit timestamp matches
+    assert _SLACK_PERMALINK_RE.match(
+        "https://w.slack.com/archives/C1/p1234567890123456"
+    )
+    # Short timestamp does NOT match
+    assert _SLACK_PERMALINK_RE.match(
+        "https://w.slack.com/archives/C1/p123"
+    ) is None
+    # Wrong-length 17-digit also does NOT match
+    assert _SLACK_PERMALINK_RE.match(
+        "https://w.slack.com/archives/C1/p12345678901234567"
+    ) is None
