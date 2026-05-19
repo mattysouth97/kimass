@@ -220,7 +220,7 @@ def test_research_prepends_slash_command_string_to_user_text():
     assert agent.call_args.kwargs["user_text"] == "/김비서 research BEMS 동향"
     # Ack bubble should mention 3-5 min expectation
     first_post = client.chat_postMessage.call_args_list[0].kwargs["text"]
-    assert "3-5분" in first_post or "3~5분" in first_post
+    assert "3-5분" in first_post
 
 
 def test_research_with_empty_args_posts_error():
@@ -238,3 +238,21 @@ def test_research_with_empty_args_posts_error():
         )
 
     agent.assert_not_called()
+
+
+def test_research_trigger_string_appears_verbatim_in_system_prompt():
+    """Drift guard: the literal '/김비서 research' string is hardcoded in
+    two places — listeners/slash_commands.py (the user_text the handler
+    constructs) and prompts/system_kr.py (the trigger phrase that routes
+    the agent to tier='deep'). If either drifts, the slash command
+    silently degrades to tier='normal' with no other test failure.
+
+    This test fails fast if the trigger string disappears from the system
+    prompt — surfacing the drift before it ships.
+    """
+    from prompts.system_kr import SYSTEM_PROMPT_KR
+    assert "/김비서 research" in SYSTEM_PROMPT_KR, (
+        "The '/김비서 research' trigger string was removed from prompts/system_kr.py. "
+        "listeners/slash_commands.py::_handle_research relies on it for tier='deep' "
+        "routing. Restore it or update both sides together."
+    )
