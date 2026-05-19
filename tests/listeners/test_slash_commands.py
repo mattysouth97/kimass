@@ -419,3 +419,91 @@ def test_capture_url_fetch_failure_posts_error_and_skips_kms_write():
     error_post = client.chat_postMessage.call_args.kwargs["text"]
     assert "❌" in error_post
     assert "URL 가져오기 실패" in error_post
+
+
+def test_capture_permalink_resolves_via_conversations_history():
+    """Permalink kind: conversations.history → text + author_user_id."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "8.8"}
+    client.conversations_history.return_value = {
+        "ok": True,
+        "messages": [{
+            "text": "회의 결정사항: BEMS 시장 진입 결정",
+            "user": "U999",
+            "ts": "1234567890.123456",
+        }],
+    }
+    fake_page = MagicMock()
+    fake_page.url = "https://notion.so/page-perm"
+    fake_page.name = "회의 결정사항..."
+
+    with patch(
+        "listeners.slash_commands.kms_record_slack_thread",
+        return_value=fake_page,
+    ) as kms:
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture https://workspace.slack.com/archives/C123ABC/p1234567890123456",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    # conversations.history was called with the right channel + ts
+    client.conversations_history.assert_called_once()
+    hist_kwargs = client.conversations_history.call_args.kwargs
+    assert hist_kwargs["channel"] == "C123ABC"
+    assert hist_kwargs["latest"] == "1234567890.123456"
+    assert hist_kwargs["inclusive"] is True
+    assert hist_kwargs["limit"] == 1
+
+    # KMS write: original author included in participants; original_link is the permalink
+    kms_kwargs = kms.call_args.kwargs
+    assert "U999" in kms_kwargs["participants"]
+    assert "U1" in kms_kwargs["participants"]
+    assert kms_kwargs["original_link"].endswith("/p1234567890123456")
+
+
+def test_capture_permalink_resolve_failure_falls_through_to_url_kind():
+    """If conversations.history fails (missing scope, etc.), the handler
+    falls through to URL kind. The URL fetch will then fail (Slack URLs
+    aren't public web-fetchable), producing a clear error message."""
+    from slack_sdk.errors import SlackApiError
+
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+    client.conversations_history.side_effect = SlackApiError(
+        "missing_scope",
+        {"error": "missing_scope", "needed": "channels:history"},
+    )
+
+    with patch(
+        "listeners.slash_commands.web_fetch.fetch",
+        side_effect=RuntimeError("Slack URLs require auth"),
+    ) as fetch, patch(
+        "listeners.slash_commands.kms_record_slack_thread",
+    ) as kms:
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture https://workspace.slack.com/archives/C123/p1234567890123456",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    # Fell through: web_fetch was tried (and failed); KMS NOT written
+    fetch.assert_called_once()
+    kms.assert_not_called()
+    # User sees a clear error
+    error_post = client.chat_postMessage.call_args.kwargs["text"]
+    assert "❌" in error_post

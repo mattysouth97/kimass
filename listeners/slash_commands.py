@@ -54,6 +54,39 @@ def _detect_capture_kind(input_text: str) -> tuple[str, str]:
     return ("text", stripped)
 
 
+def _resolve_permalink_to_text(client: Any, permalink: str) -> dict | None:
+    """Resolve a Slack permalink to {text, author_user_id, ts, channel_id}
+    via conversations.history. Returns None on any access failure (caller
+    falls through to URL kind per spec §5.3)."""
+    m = _SLACK_PERMALINK_RE.match(permalink)
+    if not m:
+        return None
+    channel_id = m.group(1)
+    raw_ts = m.group(2)
+    # Slack permalink ts is "1234567890123456" → "1234567890.123456"
+    ts = f"{raw_ts[:-6]}.{raw_ts[-6:]}"
+    try:
+        resp = client.conversations_history(
+            channel=channel_id,
+            latest=ts,
+            inclusive=True,
+            limit=1,
+        )
+        msgs = resp.get("messages", [])
+        if not msgs:
+            return None
+        msg = msgs[0]
+        return {
+            "text": msg.get("text", ""),
+            "author_user_id": msg.get("user", ""),
+            "ts": msg.get("ts", ts),
+            "channel_id": channel_id,
+        }
+    except Exception as e:
+        _log.warning(f"_resolve_permalink_to_text failed: {type(e).__name__}: {str(e)[:120]}")
+        return None
+
+
 def _parse_subcommand(text: str) -> tuple[str, str]:
     """'research BEMS 동향' → ('research', 'BEMS 동향'). Case-insensitive."""
     parts = text.strip().split(None, 1)
@@ -172,24 +205,31 @@ def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
     author_id: str
     original_link: str
 
+    if kind == "permalink":
+        resolved = _resolve_permalink_to_text(client, normalized)
+        if resolved is not None:
+            text = resolved["text"]
+            author_id = resolved["author_user_id"] or command["user_id"]
+            original_link = normalized
+        else:
+            # Cascade: fall through to URL kind per spec §5.3 / §7 case #8
+            kind = "url"
+
     if kind == "url":
+        # max_chars=5000 caps content to keep _build_capture_body chunking
+        # (1900 chars/paragraph) under Notion's ~100-block-per-write limit.
         try:
             result = web_fetch.fetch(normalized, max_chars=5000)
             text = result["text"]
             original_link = normalized
             author_id = command["user_id"]
-        except Exception as e:
+        except (RuntimeError, ValueError) as e:
             _post_error(
                 client, command,
                 f"❌ URL 가져오기 실패: {str(e)[:200]} — KMS에 저장하지 않았습니다.",
             )
             return
     elif kind == "text":
-        text = normalized
-        author_id = command["user_id"]
-        original_link = ""
-    else:
-        # permalink branch wired in Task 7 — for now fall through to text
         text = normalized
         author_id = command["user_id"]
         original_link = ""
