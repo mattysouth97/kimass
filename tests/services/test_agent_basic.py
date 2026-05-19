@@ -47,9 +47,21 @@ def test_run_calls_anthropic_with_system_prompt_and_tools(mock_client):
     # future MAX_TOKENS change doesn't require a test edit.
     from services.agent import MAX_TOKENS
     assert kwargs["max_tokens"] == MAX_TOKENS
-    assert "TheKIE" in kwargs["system"]
+    # system is now sent as a list of TextBlock dicts so cache_control can
+    # be attached. The text still contains "TheKIE".
+    assert isinstance(kwargs["system"], list)
+    assert kwargs["system"][0]["type"] == "text"
+    assert "TheKIE" in kwargs["system"][0]["text"]
+    assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert isinstance(kwargs["tools"], list)
-    assert kwargs["tools"] == NOTION_TOOLS    # exact reference, not count
+    # Same tools as NOTION_TOOLS in the same order; the last carries a
+    # cache_control breakpoint covering all tools before it.
+    assert len(kwargs["tools"]) == len(NOTION_TOOLS)
+    for sent, expected in zip(kwargs["tools"][:-1], NOTION_TOOLS[:-1]):
+        assert sent == expected
+    last_sent = kwargs["tools"][-1]
+    assert last_sent["cache_control"] == {"type": "ephemeral"}
+    assert {k: v for k, v in last_sent.items() if k != "cache_control"} == NOTION_TOOLS[-1]
     assert kwargs["messages"][-1] == {"role": "user", "content": "안녕"}
 
 

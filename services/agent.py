@@ -344,22 +344,48 @@ def run(
     final_resp = None
     for iteration in range(MAX_ITERATIONS):
         is_last = iteration == MAX_ITERATIONS - 1
+        # Prompt caching: the system prompt + tool schemas are the largest
+        # static portion of every iteration; caching them cuts TTFT on
+        # iter≥1 and reduces cached-input cost ~90% (5-min ephemeral TTL,
+        # ample for a tool-call loop). cache_control on the last tool
+        # creates one breakpoint covering all preceding tools.
         kwargs = {
             "model": _select_model(),
             "max_tokens": MAX_TOKENS,
-            "system": profile["system_prompt"],
+            "system": [
+                {
+                    "type": "text",
+                    "text": profile["system_prompt"],
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
             # Trim oldest turns if the conversation would overflow the context
             # window. list() keeps the shallow-copy test-stability guarantee
             # (_trim_to_token_budget returns `messages` itself when it fits).
             "messages": list(_trim_to_token_budget(messages)),
         }
         if not is_last:
-            kwargs["tools"] = profile["tools"]
+            tools = list(profile["tools"])
+            if tools:
+                tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
+            kwargs["tools"] = tools
 
         anthropic_started = time.perf_counter()
         resp = _call_anthropic(kwargs)
         anthropic_ms = (time.perf_counter() - anthropic_started) * 1000
-        _log.info(f"  iter={iteration} anthropic={anthropic_ms:.0f}ms stop={resp.stop_reason}")
+        usage = getattr(resp, "usage", None)
+        usage_str = ""
+        if usage is not None:
+            usage_str = (
+                f" in={getattr(usage, 'input_tokens', 0)}"
+                f" out={getattr(usage, 'output_tokens', 0)}"
+                f" cache_create={getattr(usage, 'cache_creation_input_tokens', 0) or 0}"
+                f" cache_read={getattr(usage, 'cache_read_input_tokens', 0) or 0}"
+            )
+        _log.info(
+            f"  iter={iteration} anthropic={anthropic_ms:.0f}ms "
+            f"stop={resp.stop_reason}{usage_str}"
+        )
         messages.append({"role": "assistant", "content": resp.content})
         final_resp = resp
 
