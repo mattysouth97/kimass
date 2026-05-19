@@ -3,7 +3,8 @@
 Spec: docs/superpowers/specs/2026-05-19-phase-2-slash-commands-design.md
 """
 
-from unittest.mock import MagicMock
+from typing import Any, Callable
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -31,7 +32,7 @@ def test_dispatcher_calls_ack_before_any_chat_postMessage():
     times out and the command silently dies. Pin the ordering."""
     from listeners.slash_commands import register_slash_commands
 
-    handlers: dict[str, callable] = {}
+    handlers: dict[str, Callable[..., Any]] = {}
 
     class _RecordingApp:
         client = MagicMock()
@@ -65,7 +66,7 @@ def test_unknown_subcommand_posts_usage_card():
     """Empty or unknown subcommand → usage card in-channel."""
     from listeners.slash_commands import register_slash_commands
 
-    handlers: dict[str, callable] = {}
+    handlers: dict[str, Callable[..., Any]] = {}
 
     class _RecordingApp:
         client = MagicMock()
@@ -91,3 +92,105 @@ def test_unknown_subcommand_posts_usage_card():
     assert "/김비서 ask" in posted
     assert "/김비서 research" in posted
     assert "/김비서 capture" in posted
+
+
+# Reusable fixture-helper for tasks 2-10
+def _make_handler() -> Callable[..., Any]:
+    """Create a fresh handler dict via the _RecordingApp pattern."""
+    from listeners.slash_commands import register_slash_commands
+
+    handlers: dict[str, Callable[..., Any]] = {}
+
+    class _RecordingApp:
+        client = MagicMock()
+
+        def command(self, name):
+            def _decorator(fn):
+                handlers[name] = fn
+                return fn
+
+            return _decorator
+
+    register_slash_commands(_RecordingApp())
+    return handlers["/김비서"]
+
+
+def test_ask_posts_thread_root_then_calls_agent_run():
+    """ask handler: post ack bubble → capture ts → agent.run with that ts."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1234.5678"}
+
+    with patch("listeners.slash_commands.agent_run", return_value="답변") as agent, \
+         patch(
+             "listeners.slash_commands.run_with_heartbeat",
+             side_effect=lambda s, f: f(),
+         ):
+        handler(
+            ack=MagicMock(),
+            command={"text": "ask BEMS 시장 동향", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    agent.assert_called_once()
+    kwargs = agent.call_args.kwargs
+    assert kwargs["user_text"] == "BEMS 시장 동향"
+    assert kwargs["thread_ts"] == "1234.5678"
+    assert kwargs["channel_id"] == "C1"
+    assert kwargs["user_id"] == "U1"
+
+    # Two chat_postMessage calls: the ack bubble + the final answer
+    assert client.chat_postMessage.call_count == 2
+    final_call = client.chat_postMessage.call_args_list[1]
+    assert final_call.kwargs["thread_ts"] == "1234.5678"
+    assert final_call.kwargs["text"] == "답변"
+
+
+def test_ask_with_empty_args_posts_error_not_agent_call():
+    """`/김비서 ask` with no question is a usage error, not an agent call."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    with patch("listeners.slash_commands.agent_run") as agent:
+        handler(
+            ack=MagicMock(),
+            command={"text": "ask", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    agent.assert_not_called()
+    posted = client.chat_postMessage.call_args.kwargs["text"]
+    assert "질문" in posted  # Korean error message mentions "question"
+
+
+def test_ask_blocks_sentinel_suppresses_final_post():
+    """If the agent posted Block Kit directly (BLOCKS_POSTED_SENTINEL),
+    the handler must NOT post a final answer — would duplicate the prompt."""
+    from services.agent import BLOCKS_POSTED_SENTINEL
+
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    with patch(
+        "listeners.slash_commands.agent_run",
+        return_value=BLOCKS_POSTED_SENTINEL,
+    ), patch(
+        "listeners.slash_commands.run_with_heartbeat",
+        side_effect=lambda s, f: f(),
+    ):
+        handler(
+            ack=MagicMock(),
+            command={"text": "ask 질문", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    # Only the ack bubble — no final answer post
+    assert client.chat_postMessage.call_count == 1

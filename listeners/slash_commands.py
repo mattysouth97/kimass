@@ -14,6 +14,9 @@ register_slash_commands(app) attaches handlers; app.py calls it once.
 import logging
 from typing import Any
 
+from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
+from services.slack_feedback import run_with_heartbeat
+
 _log = logging.getLogger("kimbiseo.slash_commands")
 
 _USAGE_TEXT = (
@@ -41,6 +44,45 @@ def _post_usage(client: Any, command: dict) -> None:
     )
 
 
+def _post_error(client: Any, command: dict, msg: str) -> None:
+    """In-channel error reply. Caller is responsible for sanitization."""
+    client.chat_postMessage(channel=command["channel_id"], text=msg)
+
+
+def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
+    """Flow A: quick KB-first answer."""
+    if not args.strip():
+        _post_error(client, command, "❌ 질문 인자가 필요합니다. 예: `/김비서 ask BEMS 시장 동향`")
+        return
+
+    resp = client.chat_postMessage(
+        channel=command["channel_id"],
+        text=f"💬 <@{command['user_id']}>의 질문을 처리 중…\n> {args}",
+    )
+    thread_ts = resp["ts"]
+
+    def _say_in_thread(msg: str) -> None:
+        client.chat_postMessage(
+            channel=command["channel_id"], thread_ts=thread_ts, text=msg
+        )
+
+    answer = run_with_heartbeat(
+        _say_in_thread,
+        lambda: agent_run(
+            user_text=args,
+            thread_ts=thread_ts,
+            channel_id=command["channel_id"],
+            slack_client=client,
+            user_id=command["user_id"],
+        ),
+    )
+
+    if answer != BLOCKS_POSTED_SENTINEL:
+        client.chat_postMessage(
+            channel=command["channel_id"], thread_ts=thread_ts, text=answer
+        )
+
+
 def register_slash_commands(app: Any) -> None:
     """Attach the /김비서 handler to a Bolt app.
 
@@ -53,8 +95,14 @@ def register_slash_commands(app: Any) -> None:
         # MUST be line 1: Slack's 3-sec ack window is hard physics.
         ack()
         subcommand, args = _parse_subcommand(command.get("text", ""))
-        if subcommand not in {"ask", "research", "capture"}:
-            _post_usage(client, command)
-            return
-        # Subsequent tasks add: _handle_ask, _handle_research, _handle_capture
-        _post_usage(client, command)
+        try:
+            if subcommand == "ask":
+                _handle_ask(client, command, args, logger)
+            elif subcommand not in {"research", "capture"}:
+                _post_usage(client, command)
+            else:
+                # research and capture wired by later tasks
+                _post_usage(client, command)
+        except Exception:
+            logger.exception("slash command failure")
+            _post_error(client, command, "❌ 처리 중 오류가 발생했습니다.")
