@@ -342,3 +342,80 @@ def test_capture_kms_write_failure_posts_error_in_thread():
     assert error_call.kwargs.get("thread_ts") == "6.6"
     assert "❌" in error_call.kwargs["text"]
     assert "KMS 저장 실패" in error_call.kwargs["text"]
+
+
+def test_capture_url_fetches_then_writes_kms():
+    """URL kind: web_fetch.fetch → text + title → KMS page with original_link."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "7.7"}
+    fake_page = MagicMock()
+    fake_page.url = "https://notion.so/page-xyz"
+    fake_page.name = "Korea — Wikipedia"
+
+    with patch(
+        "listeners.slash_commands.web_fetch.fetch",
+        return_value={
+            "url": "https://en.wikipedia.org/wiki/Korea",
+            "text": "Korea is a region in East Asia...",
+            "title": "Korea — Wikipedia",
+            "status": 200,
+            "content_type": "text/html",
+            "truncated": False,
+        },
+    ) as fetch, patch(
+        "listeners.slash_commands.kms_record_slack_thread",
+        return_value=fake_page,
+    ) as kms:
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture https://en.wikipedia.org/wiki/Korea",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    fetch.assert_called_once_with("https://en.wikipedia.org/wiki/Korea", max_chars=5000)
+    kms_kwargs = kms.call_args.kwargs
+    assert kms_kwargs["original_link"] == "https://en.wikipedia.org/wiki/Korea"
+    # Body should include the fetched text
+    body_text_content = " ".join(
+        b["paragraph"]["rich_text"][0]["text"]["content"]
+        for b in kms_kwargs["body_blocks"]
+        if b["type"] == "paragraph"
+    )
+    assert "Korea is a region" in body_text_content
+
+
+def test_capture_url_fetch_failure_posts_error_and_skips_kms_write():
+    """If web_fetch raises, post a sanitized error and do NOT write KMS."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    with patch(
+        "listeners.slash_commands.web_fetch.fetch",
+        side_effect=RuntimeError("403 forbidden"),
+    ), patch(
+        "listeners.slash_commands.kms_record_slack_thread",
+    ) as kms:
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture https://denied.example.com/secret",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    kms.assert_not_called()
+    error_post = client.chat_postMessage.call_args.kwargs["text"]
+    assert "❌" in error_post
+    assert "URL 가져오기 실패" in error_post

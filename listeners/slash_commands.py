@@ -16,6 +16,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from services import web_fetch
 from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
 from services.notion_kb import kms_record_slack_thread
 from services.slack_feedback import run_with_heartbeat
@@ -167,13 +168,28 @@ def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
     kind, normalized = _detect_capture_kind(args)
 
     # Resolve input to (text, author_id, original_link) per kind.
-    # URL and permalink branches added in Tasks 6 and 7.
-    if kind == "text":
+    text: str
+    author_id: str
+    original_link: str
+
+    if kind == "url":
+        try:
+            result = web_fetch.fetch(normalized, max_chars=5000)
+            text = result["text"]
+            original_link = normalized
+            author_id = command["user_id"]
+        except Exception as e:
+            _post_error(
+                client, command,
+                f"❌ URL 가져오기 실패: {str(e)[:200]} — KMS에 저장하지 않았습니다.",
+            )
+            return
+    elif kind == "text":
         text = normalized
         author_id = command["user_id"]
         original_link = ""
     else:
-        # URL/permalink branches added later; for now fall through to text.
+        # permalink branch wired in Task 7 — for now fall through to text
         text = normalized
         author_id = command["user_id"]
         original_link = ""
