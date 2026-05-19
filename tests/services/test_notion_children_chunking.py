@@ -118,3 +118,33 @@ def test_append_blocks_above_cap_paginates(monkeypatch):
     )
     notion_mod.append_blocks("pgid", "long markdown")
     assert fake_client.blocks.children.append.call_count == 3
+
+
+def test_partial_write_logs_progress_and_reraises(caplog):
+    """If batch 2 of 3 raises, the partial write must be visible in logs so
+    an operator can recognize the page as half-written. The exception is
+    re-raised so callers don't silently treat partial as success."""
+    client = MagicMock()
+    calls = {"n": 0}
+
+    def _append(block_id, children):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("simulated 500")
+
+    client.blocks.children.append.side_effect = _append
+
+    import logging
+    with caplog.at_level(logging.WARNING, logger="services.notion"):
+        try:
+            notion_mod._append_children_paginated(
+                client, page_id="abc",
+                children=[{"i": i} for i in range(250)],
+            )
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("expected RuntimeError to propagate")
+
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("partial write" in m and "100/250" in m for m in msgs), msgs

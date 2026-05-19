@@ -1,10 +1,12 @@
 """Notion API wrapper. Each function corresponds to one tool exposed to Claude."""
 
+import logging
 import os
 from datetime import datetime, timezone
 
 from notion_client import Client
 
+log = logging.getLogger(__name__)
 _client = Client(auth=os.environ.get("NOTION_API_KEY"))
 
 # Pages last edited >= this many months ago are flagged as potentially stale.
@@ -335,12 +337,24 @@ _NOTION_CHILDREN_LIMIT = 100
 def _append_children_paginated(client, page_id: str, children: list) -> None:
     """Append `children` to a page in ≤_NOTION_CHILDREN_LIMIT-sized batches.
 
-    Order is preserved across batches. Empty input is a no-op."""
-    for start in range(0, len(children), _NOTION_CHILDREN_LIMIT):
-        client.blocks.children.append(
-            block_id=page_id,
-            children=children[start : start + _NOTION_CHILDREN_LIMIT],
-        )
+    Order is preserved across batches. Empty input is a no-op. If a batch
+    raises mid-pagination, the page is left in a partial-write state — we
+    surface the partial count to logs so an operator can recognize the
+    page as half-written instead of fully-failed, then re-raise.
+    """
+    written = 0
+    try:
+        for start in range(0, len(children), _NOTION_CHILDREN_LIMIT):
+            batch = children[start : start + _NOTION_CHILDREN_LIMIT]
+            client.blocks.children.append(block_id=page_id, children=batch)
+            written += len(batch)
+    except Exception:
+        if written > 0:
+            log.warning(
+                "notion partial write: %d/%d blocks appended to %s before error",
+                written, len(children), page_id,
+            )
+        raise
 
 
 def create_page(parent_page_id: str, title: str, markdown_body: str = "") -> dict:
