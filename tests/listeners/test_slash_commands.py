@@ -305,6 +305,7 @@ def test_capture_text_writes_to_kms_with_correct_payload():
     kwargs = kms.call_args.kwargs
     assert kwargs["original_link"] == ""  # text-kind has no source link
     assert "U1" in kwargs["participants"]
+    assert "김비서" in kwargs["participants"]
     assert kwargs["triggered_by"] == "U1"
     # body_blocks must be non-empty
     assert len(kwargs["body_blocks"]) > 0
@@ -314,3 +315,30 @@ def test_capture_text_writes_to_kms_with_correct_payload():
     receipt = client.chat_postMessage.call_args_list[1].kwargs["text"]
     assert "https://notion.so/page-abc" in receipt
     assert "✅" in receipt
+
+
+def test_capture_kms_write_failure_posts_error_in_thread():
+    """If kms_record_slack_thread raises, the error must be posted
+    THREADED under the ack bubble, not at channel root."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "6.6"}
+
+    with patch(
+        "listeners.slash_commands.kms_record_slack_thread",
+        side_effect=RuntimeError("notion 500"),
+    ):
+        handler(
+            ack=MagicMock(),
+            command={"text": "capture some memo", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    # Exactly 2 posts: ack at root, error in thread
+    assert client.chat_postMessage.call_count == 2
+    error_call = client.chat_postMessage.call_args_list[1]
+    assert error_call.kwargs.get("thread_ts") == "6.6"
+    assert "❌" in error_call.kwargs["text"]
+    assert "KMS 저장 실패" in error_call.kwargs["text"]

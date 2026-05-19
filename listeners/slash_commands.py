@@ -13,7 +13,7 @@ register_slash_commands(app) attaches handlers; app.py calls it once.
 
 import logging
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
@@ -132,7 +132,7 @@ def _build_capture_body(kind: str, source: str, text: str) -> list[dict]:
         {
             "object": "block",
             "type": "heading_2",
-            "heading_2": {"rich_text": [{"type": "text", "text": {"content": "# Source"}}]},
+            "heading_2": {"rich_text": [{"type": "text", "text": {"content": "Source"}}]},
         },
         {
             "object": "block",
@@ -142,7 +142,7 @@ def _build_capture_body(kind: str, source: str, text: str) -> list[dict]:
         {
             "object": "block",
             "type": "heading_2",
-            "heading_2": {"rich_text": [{"type": "text", "text": {"content": f"# Raw Notes ({kind})"}}]},
+            "heading_2": {"rich_text": [{"type": "text", "text": {"content": f"Raw Notes ({kind})"}}]},
         },
     ]
     # Text may be long; chunk into 1900-char paragraphs (Notion's rich_text limit
@@ -190,16 +190,28 @@ def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
         text=text,
     )
 
-    participants = sorted({author_id, command["user_id"]})
+    # Include 김비서 as a participant on every KMS capture for uniformity
+    # with kms_record_research_session (services/notion_kb.py:285-288).
+    participants = sorted({author_id, command["user_id"], "김비서"})
 
-    page = kms_record_slack_thread(
-        name=_derive_title(text, max_chars=80),
-        participants=participants,
-        date=datetime.now(),
-        original_link=original_link,
-        body_blocks=body_blocks,
-        triggered_by=command["user_id"],
-    )
+    try:
+        page = kms_record_slack_thread(
+            name=_derive_title(text, max_chars=80),
+            participants=participants,
+            date=datetime.now(timezone.utc),
+            original_link=original_link,
+            body_blocks=body_blocks,
+            triggered_by=command["user_id"],
+        )
+    except Exception as e:
+        # Post the error in-thread so it lands under the "📎 캡처 중…" ack
+        # instead of polluting the channel root via the outer handler.
+        client.chat_postMessage(
+            channel=command["channel_id"],
+            thread_ts=thread_ts,
+            text=f"❌ KMS 저장 실패: {str(e)[:200]}",
+        )
+        return
 
     client.chat_postMessage(
         channel=command["channel_id"],
