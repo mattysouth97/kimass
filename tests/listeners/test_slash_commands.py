@@ -273,3 +273,44 @@ def test_detect_capture_kind(input_text, expected_kind):
     from listeners.slash_commands import _detect_capture_kind
     kind, _ = _detect_capture_kind(input_text)
     assert kind == expected_kind
+
+
+def test_capture_text_writes_to_kms_with_correct_payload():
+    """Text-kind capture: 'memo this' → KMS page with source=user, no original_link."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "5.5"}
+
+    fake_page = MagicMock()
+    fake_page.url = "https://notion.so/page-abc"
+    fake_page.name = "메모 일부..."
+
+    with patch(
+        "listeners.slash_commands.kms_record_slack_thread",
+        return_value=fake_page,
+    ) as kms:
+        handler(
+            ack=MagicMock(),
+            command={
+                "text": "capture 회의에서 나온 BEMS 시장 메모",
+                "channel_id": "C1",
+                "user_id": "U1",
+            },
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    kms.assert_called_once()
+    kwargs = kms.call_args.kwargs
+    assert kwargs["original_link"] == ""  # text-kind has no source link
+    assert "U1" in kwargs["participants"]
+    assert kwargs["triggered_by"] == "U1"
+    # body_blocks must be non-empty
+    assert len(kwargs["body_blocks"]) > 0
+
+    # Two messages: "캡처 중…" then "✅ KMS에 저장 완료" with Notion link
+    assert client.chat_postMessage.call_count == 2
+    receipt = client.chat_postMessage.call_args_list[1].kwargs["text"]
+    assert "https://notion.so/page-abc" in receipt
+    assert "✅" in receipt

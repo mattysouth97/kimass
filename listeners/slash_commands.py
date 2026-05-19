@@ -13,9 +13,11 @@ register_slash_commands(app) attaches handlers; app.py calls it once.
 
 import logging
 import re
+from datetime import datetime
 from typing import Any
 
 from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
+from services.notion_kb import kms_record_slack_thread
 from services.slack_feedback import run_with_heartbeat
 
 _log = logging.getLogger("kimbiseo.slash_commands")
@@ -115,6 +117,97 @@ def _run_agent_in_thread(
         )
 
 
+def _derive_title(text: str, max_chars: int = 80) -> str:
+    """First non-empty line of text, truncated. Falls back to '캡처' if empty."""
+    for line in text.split("\n"):
+        cleaned = line.strip()
+        if cleaned:
+            return cleaned[:max_chars]
+    return "캡처"
+
+
+def _build_capture_body(kind: str, source: str, text: str) -> list[dict]:
+    """Build Notion blocks for a capture: source section + raw notes section."""
+    blocks: list[dict] = [
+        {
+            "object": "block",
+            "type": "heading_2",
+            "heading_2": {"rich_text": [{"type": "text", "text": {"content": "# Source"}}]},
+        },
+        {
+            "object": "block",
+            "type": "paragraph",
+            "paragraph": {"rich_text": [{"type": "text", "text": {"content": source}}]},
+        },
+        {
+            "object": "block",
+            "type": "heading_2",
+            "heading_2": {"rich_text": [{"type": "text", "text": {"content": f"# Raw Notes ({kind})"}}]},
+        },
+    ]
+    # Text may be long; chunk into 1900-char paragraphs (Notion's rich_text limit
+    # is 2000 chars per content block; 1900 leaves slack for safe chunking).
+    chunk_size = 1900
+    for i in range(0, len(text), chunk_size):
+        chunk = text[i : i + chunk_size]
+        blocks.append({
+            "object": "block",
+            "type": "paragraph",
+            "paragraph": {"rich_text": [{"type": "text", "text": {"content": chunk}}]},
+        })
+    return blocks
+
+
+def _handle_capture(client: Any, command: dict, args: str, logger) -> None:
+    """Flow C: direct KMS capture of a URL, Slack permalink, or raw text."""
+    if not args.strip():
+        _post_error(client, command, "❌ 입력이 필요합니다. 예: `/김비서 capture <URL 또는 텍스트>`")
+        return
+
+    kind, normalized = _detect_capture_kind(args)
+
+    # Resolve input to (text, author_id, original_link) per kind.
+    # URL and permalink branches added in Tasks 6 and 7.
+    if kind == "text":
+        text = normalized
+        author_id = command["user_id"]
+        original_link = ""
+    else:
+        # URL/permalink branches added later; for now fall through to text.
+        text = normalized
+        author_id = command["user_id"]
+        original_link = ""
+
+    resp = client.chat_postMessage(
+        channel=command["channel_id"],
+        text="📎 캡처 중…",
+    )
+    thread_ts = resp["ts"]
+
+    body_blocks = _build_capture_body(
+        kind=kind,
+        source=original_link or "(직접 입력)",
+        text=text,
+    )
+
+    participants = sorted({author_id, command["user_id"]})
+
+    page = kms_record_slack_thread(
+        name=_derive_title(text, max_chars=80),
+        participants=participants,
+        date=datetime.now(),
+        original_link=original_link,
+        body_blocks=body_blocks,
+        triggered_by=command["user_id"],
+    )
+
+    client.chat_postMessage(
+        channel=command["channel_id"],
+        thread_ts=thread_ts,
+        text=f"✅ KMS에 저장 완료\n📄 <{page.url}|{page.name}>",
+    )
+
+
 def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
     """Flow A: quick KB-first answer."""
     if not args.strip():
@@ -169,8 +262,9 @@ def register_slash_commands(app: Any) -> None:
                 _handle_ask(client, command, args, logger)
             elif subcommand == "research":
                 _handle_research(client, command, args, logger)
+            elif subcommand == "capture":
+                _handle_capture(client, command, args, logger)
             else:
-                # capture wired by later tasks
                 _post_usage(client, command)
         except Exception:
             logger.exception("slash command failure")
