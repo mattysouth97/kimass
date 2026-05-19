@@ -41,6 +41,7 @@ from listeners.assistant import register_assistant
 from listeners.approvals import register_approvals
 from listeners.questions import register_questions
 from listeners.channel_events import register_channel_events
+from listeners.slash_commands import register_slash_commands
 
 
 logging.basicConfig(
@@ -54,6 +55,7 @@ register_assistant(app)
 register_approvals(app)
 register_questions(app)
 register_channel_events(app)
+register_slash_commands(app)
 
 
 if __name__ == "__main__":
