@@ -45,6 +45,59 @@ def _domain_of(url: str) -> str:
         return ""
 
 
+def _source_domain_set(sources: list) -> set[str]:
+    """Extract the set of domains present in a sources list."""
+    domains: set[str] = set()
+    for s in sources:
+        url = s.get("url") if isinstance(s, dict) else getattr(s, "url", "")
+        d = _domain_of(url)
+        if d:
+            domains.add(d)
+    return domains
+
+
+def strip_unsourced_citations(findings: str, sources: list) -> str:
+    """Remove (출처: <domain>) tokens whose domain isn't in sources.
+
+    Self-clean step run before the L3 citation gate. Without this pass the
+    gate fires on every real Korean-energy-domain query because the
+    synthesis model adds plausible "common knowledge" citations
+    (e.g. kpmg.com, kisti.re.kr) that aren't in the source list — see
+    Phase C manual verification §6.3 evidence.
+
+    Multi-domain citations like "(출처: foo.com, bar.com)" are split per
+    domain; sourced ones are re-emitted as separate parentheses, unsourced
+    ones dropped. If no domain in a citation parenthetical survives, the
+    whole token is removed from the text. The gate remains as a backstop
+    for residual issues the regex can't reach.
+    """
+    if not findings:
+        return findings
+
+    source_domains = _source_domain_set(sources)
+
+    def _normalize(token: str) -> str:
+        # Lower-case, strip www., drop any path component the LLM may have added.
+        return token.strip().lower().lstrip("www.").split("/")[0]
+
+    def _replace(m: "re.Match") -> str:
+        raw = m.group(1)
+        domains = [_normalize(d) for d in raw.split(",")]
+        kept = [d for d in domains if d and d in source_domains]
+        if not kept:
+            return ""
+        # Re-emit as one parenthetical per kept domain (matches the
+        # tightened synthesis prompt's preferred format).
+        return " ".join(f"(출처: {d})" for d in kept)
+
+    cleaned = _CITATION_RE.sub(_replace, findings)
+    # Collapse the double-spaces left behind when we stripped a citation
+    # that had a leading space; trim trailing space before punctuation too.
+    cleaned = re.sub(r"  +", " ", cleaned)
+    cleaned = re.sub(r" +([.,;:!?])", r"\1", cleaned)
+    return cleaned
+
+
 @dataclass
 class GateResult:
     name: str

@@ -251,8 +251,13 @@ def deep_research(
             partial = True
 
     # L3 — advisory gates (run regardless of partial; record results)
+    # Self-clean pass first: strip (출처: <domain>) tokens whose domain
+    # isn't in sources, so synthesis-side hallucinations don't trigger
+    # routine gate-blocks. The gate remains as a backstop for residual
+    # issues the regex can't reach. See Phase C §6.3 verification evidence.
     gate_results: list = []
     if synthesis:
+        synthesis = _dr_gates_mod.strip_unsourced_citations(synthesis, sources)
         progress_callback(ProgressUpdate(round_num=4, total=5, status="인용·모순 검증"))
         gate_results.append(
             _dr_gates_mod.citation_check(findings=synthesis, sources=sources)

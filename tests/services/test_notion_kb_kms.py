@@ -6,13 +6,36 @@ from unittest.mock import MagicMock
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _reset_kms_caches(monkeypatch):
+    """Reset module-level lazy caches between tests.
+
+    notion_kb caches the resolved data_source_id and the notion client after
+    first call. Without a reset, a stale cache from a prior test leaks across
+    test boundaries — specifically breaks test_missing_kms_db_id_fails_fast
+    which expects the resolve path to re-run.
+    """
+    from services import notion_kb
+    monkeypatch.setattr(notion_kb, "_KMS_DS_ID", None)
+    monkeypatch.setattr(notion_kb, "_KMS_CLIENT", None)
+
+
 def _mock_client():
+    """Build a Notion client mock with the 2024+ data_sources API.
+
+    data_sources.retrieve returns a truthy MagicMock by default, so the
+    notion_kb._kms_data_source_id() resolver treats the env-var value as
+    already a data_source_id (which is the common case in current Notion
+    workspaces).
+    """
     client = MagicMock()
     client.pages.create.return_value = {
         "id": "page-id-abc",
         "url": "https://notion.so/abc",
     }
-    client.databases.query.return_value = {"results": []}
+    client.data_sources.query.return_value = {"results": []}
+    # databases.query left as a default MagicMock — tests for kms_query
+    # should set data_sources.query explicitly.
     return client
 
 
@@ -36,7 +59,9 @@ def test_kms_record_slack_thread_writes_with_required_properties(monkeypatch):
 
     assert rec.id == "page-id-abc"
     create_kwargs = client.pages.create.call_args.kwargs
-    assert create_kwargs["parent"] == {"database_id": "kms-db-id"}
+    # Notion 2024+ data_sources API — env-var value treated as data_source_id
+    # because the mock's data_sources.retrieve doesn't raise.
+    assert create_kwargs["parent"] == {"data_source_id": "kms-db-id"}
     props = create_kwargs["properties"]
     # Required properties
     assert "Name" in props
@@ -113,7 +138,7 @@ def test_kms_query_returns_pages_matching_filter(monkeypatch):
         },
     }
     client = _mock_client()
-    client.databases.query.return_value = {"results": [fake_page]}
+    client.data_sources.query.return_value = {"results": [fake_page]}
     monkeypatch.setattr(notion_kb, "_get_client", lambda: client)
     monkeypatch.setenv("KIMBISEO_KMS_DB_ID", "kms-db-id")
 

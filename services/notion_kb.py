@@ -151,6 +151,51 @@ def _kms_db_id() -> str:
     return val
 
 
+_KMS_DS_ID: str | None = None
+
+
+def _kms_data_source_id() -> str:
+    """Resolve KIMBISEO_KMS_DB_ID to a Notion data_source_id (Notion 2024+ API).
+
+    Cached after first resolution. Notion replaced the legacy
+    pages.create(parent={"database_id": ...}) shape with
+    pages.create(parent={"data_source_id": ...}) for multi-source databases;
+    the env var's name predates that change and may hold either ID type.
+
+    Tries data_sources.retrieve first (cheap — single round trip when the env
+    var is already a data_source_id, which it is in most current Notion
+    workspaces). Falls back to databases.retrieve + extracting the first
+    data_sources[] entry. Mirrors services.notion._resolve_data_source_id
+    but uses the KMS client (which may be a test mock distinct from
+    services.notion._client).
+    """
+    global _KMS_DS_ID
+    if _KMS_DS_ID is not None:
+        return _KMS_DS_ID
+    db_id = _kms_db_id()
+    client = _get_client()
+    try:
+        client.data_sources.retrieve(data_source_id=db_id)
+        _KMS_DS_ID = db_id
+        return _KMS_DS_ID
+    except Exception:
+        pass
+    try:
+        db = client.databases.retrieve(database_id=db_id)
+        sources = db.get("data_sources", []) if isinstance(db, dict) else []
+        if not sources:
+            raise RuntimeError(
+                f"Notion KMS object {db_id} resolves as neither data_source nor "
+                f"database with data_sources. Check KIMBISEO_KMS_DB_ID."
+            )
+        _KMS_DS_ID = sources[0]["id"]
+        return _KMS_DS_ID
+    except Exception as e:
+        raise RuntimeError(
+            f"Failed to resolve KMS data_source_id: {_sanitize_error(str(e))}"
+        ) from None
+
+
 @dataclass
 class KmsPage:
     id: str
@@ -177,7 +222,7 @@ def kms_record_slack_thread(
 ) -> KmsPage:
     """Write a Slack-thread capture to KMS. AI Summary + Tags left blank for KMSLinter."""
     client = _get_client()
-    db_id = _kms_db_id()
+    ds_id = _kms_data_source_id()
 
     multi = [_slug_for_multiselect(p) for p in participants if p]
     properties = {
@@ -190,7 +235,7 @@ def kms_record_slack_thread(
         properties["Original Link"] = {"url": original_link}
 
     page = client.pages.create(
-        parent={"database_id": db_id},
+        parent={"data_source_id": ds_id},
         properties=properties,
         children=body_blocks or [],
     )
@@ -225,7 +270,7 @@ def kms_record_research_session(
     from services.payload_builder import build_research_session_blocks  # may not exist yet (Task 7')
 
     client = _get_client()
-    db_id = _kms_db_id()
+    ds_id = _kms_data_source_id()
 
     body_blocks = build_research_session_blocks(
         query=query, tier=tier, inputs=inputs, triggered_by=triggered_by,
@@ -247,7 +292,7 @@ def kms_record_research_session(
         properties["Original Link"] = {"url": original_link}
 
     page = client.pages.create(
-        parent={"database_id": db_id},
+        parent={"data_source_id": ds_id},
         properties=properties,
         children=body_blocks,
     )
@@ -257,9 +302,9 @@ def kms_record_research_session(
 def kms_query(filter_text: str, limit: int = 5) -> list:
     """Query KMS for pages matching a Name substring."""
     client = _get_client()
-    db_id = _kms_db_id()
-    resp = client.databases.query(
-        database_id=db_id,
+    ds_id = _kms_data_source_id()
+    resp = client.data_sources.query(
+        data_source_id=ds_id,
         filter={"property": "Name", "title": {"contains": filter_text}},
         page_size=limit,
     )

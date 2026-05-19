@@ -121,3 +121,67 @@ def test_contradiction_check_llm_error_returns_passed_true_with_error(monkeypatc
     assert result.passed is True  # ← advisory: do not block
     assert result.error is not None
     assert "network down" in result.error
+
+
+# ---------------------------------------------------------------------------
+# strip_unsourced_citations — self-clean pass before the L3 citation gate
+# ---------------------------------------------------------------------------
+
+
+def test_strip_keeps_citations_whose_domain_is_in_sources():
+    from services.dr_gates import strip_unsourced_citations
+    findings = "EMS 시장이 성장 (출처: example.com)."
+    sources = [{"url": "https://example.com/article"}]
+    out = strip_unsourced_citations(findings, sources)
+    assert "(출처: example.com)" in out
+    assert "EMS 시장이 성장" in out
+
+
+def test_strip_removes_citations_whose_domain_is_not_in_sources():
+    from services.dr_gates import strip_unsourced_citations
+    findings = "EMS 시장이 성장 (출처: ghost.invalid)."
+    sources = [{"url": "https://example.com/article"}]
+    out = strip_unsourced_citations(findings, sources)
+    assert "ghost.invalid" not in out
+    assert "EMS 시장이 성장" in out
+    # The trailing period should remain right after the text (no orphan space)
+    assert out.rstrip().endswith(".")
+
+
+def test_strip_multi_domain_citation_keeps_sourced_drops_unsourced():
+    from services.dr_gates import strip_unsourced_citations
+    findings = "사실 1 (출처: real.com, ghost.invalid)."
+    sources = [{"url": "https://real.com/x"}]
+    out = strip_unsourced_citations(findings, sources)
+    assert "(출처: real.com)" in out
+    assert "ghost.invalid" not in out
+
+
+def test_strip_path_suffixed_citation_normalizes_to_netloc():
+    """LLM may emit (출처: domain.com/path); strip should match by netloc."""
+    from services.dr_gates import strip_unsourced_citations
+    findings = "사실 (출처: example.com/article)."
+    sources = [{"url": "https://example.com/somewhere-else"}]
+    out = strip_unsourced_citations(findings, sources)
+    assert "(출처: example.com)" in out
+
+
+def test_strip_empty_findings_returns_empty():
+    from services.dr_gates import strip_unsourced_citations
+    assert strip_unsourced_citations("", []) == ""
+
+
+def test_strip_then_citation_check_passes_on_mixed_input():
+    """The strip + gate composition is the load-bearing contract.
+
+    Simulates the orchestrator's L2-to-L3 transition: synthesis cites one
+    real and one hallucinated domain; strip removes the hallucinated one;
+    citation_check then sees only the real citation and passes.
+    """
+    from services.dr_gates import strip_unsourced_citations, citation_check
+    findings = "주장 (출처: real.com) (출처: ghost.invalid)."
+    sources = [{"url": "https://real.com/x"}]
+    cleaned = strip_unsourced_citations(findings, sources)
+    result = citation_check(findings=cleaned, sources=sources)
+    assert result.passed is True
+    assert result.failures == []
