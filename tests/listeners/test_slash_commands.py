@@ -194,3 +194,47 @@ def test_ask_blocks_sentinel_suppresses_final_post():
 
     # Only the ack bubble — no final answer post
     assert client.chat_postMessage.call_count == 1
+
+
+def test_research_prepends_slash_command_string_to_user_text():
+    """user_text must be the literal '/김비서 research <args>' string so
+    the system prompt at prompts/system_kr.py:447 recognizes it as
+    tier='deep' trigger."""
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "9.9"}
+
+    with patch("listeners.slash_commands.agent_run", return_value="답변") as agent, \
+         patch(
+             "listeners.slash_commands.run_with_heartbeat",
+             side_effect=lambda s, f: f(),
+         ):
+        handler(
+            ack=MagicMock(),
+            command={"text": "research BEMS 동향", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    assert agent.call_args.kwargs["user_text"] == "/김비서 research BEMS 동향"
+    # Ack bubble should mention 3-5 min expectation
+    first_post = client.chat_postMessage.call_args_list[0].kwargs["text"]
+    assert "3-5분" in first_post or "3~5분" in first_post
+
+
+def test_research_with_empty_args_posts_error():
+    handler = _make_handler()
+    client = MagicMock()
+    client.chat_postMessage.return_value = {"ts": "1.0"}
+
+    with patch("listeners.slash_commands.agent_run") as agent:
+        handler(
+            ack=MagicMock(),
+            command={"text": "research", "channel_id": "C1", "user_id": "U1"},
+            client=client,
+            respond=MagicMock(),
+            logger=MagicMock(),
+        )
+
+    agent.assert_not_called()

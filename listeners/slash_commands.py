@@ -104,6 +104,27 @@ def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
     )
 
 
+def _handle_research(client: Any, command: dict, args: str, logger) -> None:
+    """Flow B: deep research via DR-B loop.
+
+    user_text uses the literal /김비서 research <주제> trigger string that
+    prompts/system_kr.py:447 recognizes as a tier='deep' trigger. Reusing
+    the existing trigger keeps the prompt logic centralized.
+    """
+    if not args.strip():
+        _post_error(client, command, "❌ 질문 인자가 필요합니다. 예: `/김비서 research BEMS 시장 동향`")
+        return
+
+    _run_agent_in_thread(
+        client, command,
+        user_text=f"/김비서 research {args}",
+        ack_text=(
+            f"🔍 <@{command['user_id']}>의 깊이 조사 시작…\n"
+            f"> {args}\n예상 3-5분."
+        ),
+    )
+
+
 def register_slash_commands(app: Any) -> None:
     """Attach the /김비서 handler to a Bolt app.
 
@@ -122,8 +143,10 @@ def register_slash_commands(app: Any) -> None:
         try:
             if subcommand == "ask":
                 _handle_ask(client, command, args, logger)
+            elif subcommand == "research":
+                _handle_research(client, command, args, logger)
             else:
-                # research and capture wired by later tasks
+                # capture wired by later tasks
                 _post_usage(client, command)
         except Exception:
             logger.exception("slash command failure")
