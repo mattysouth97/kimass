@@ -234,11 +234,16 @@ def kms_record_slack_thread(
     if original_link:
         properties["Original Link"] = {"url": original_link}
 
+    blocks = body_blocks or []
     page = client.pages.create(
         parent={"data_source_id": ds_id},
         properties=properties,
-        children=body_blocks or [],
+        children=blocks[:_notion._NOTION_CHILDREN_LIMIT],
     )
+    if len(blocks) > _notion._NOTION_CHILDREN_LIMIT:
+        _notion._append_children_paginated(
+            client, page["id"], blocks[_notion._NOTION_CHILDREN_LIMIT:],
+        )
     return KmsPage(id=page["id"], url=page.get("url", ""), name=name)
 
 
@@ -294,8 +299,12 @@ def kms_record_research_session(
     page = client.pages.create(
         parent={"data_source_id": ds_id},
         properties=properties,
-        children=body_blocks,
+        children=body_blocks[:_notion._NOTION_CHILDREN_LIMIT],
     )
+    if len(body_blocks) > _notion._NOTION_CHILDREN_LIMIT:
+        _notion._append_children_paginated(
+            client, page["id"], body_blocks[_notion._NOTION_CHILDREN_LIMIT:],
+        )
     return KmsPage(id=page["id"], url=page.get("url", ""), name=name)
 
 

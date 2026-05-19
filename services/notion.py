@@ -326,6 +326,23 @@ def _markdown_to_blocks(md: str) -> list[dict]:
     return blocks
 
 
+# Notion's pages.create and blocks.children.append both reject payloads
+# whose children array exceeds 100 items. Long agent outputs hit this cap
+# (118 was the production failure on 2026-05-19). Split before sending.
+_NOTION_CHILDREN_LIMIT = 100
+
+
+def _append_children_paginated(client, page_id: str, children: list) -> None:
+    """Append `children` to a page in ≤_NOTION_CHILDREN_LIMIT-sized batches.
+
+    Order is preserved across batches. Empty input is a no-op."""
+    for start in range(0, len(children), _NOTION_CHILDREN_LIMIT):
+        client.blocks.children.append(
+            block_id=page_id,
+            children=children[start : start + _NOTION_CHILDREN_LIMIT],
+        )
+
+
 def create_page(parent_page_id: str, title: str, markdown_body: str = "") -> dict:
     """Create a new page under a parent page. Returns {id, url}."""
     children = _markdown_to_blocks(markdown_body)
@@ -336,8 +353,12 @@ def create_page(parent_page_id: str, title: str, markdown_body: str = "") -> dic
                 "title": [{"type": "text", "text": {"content": title}}],
             }
         },
-        children=children,
+        children=children[:_NOTION_CHILDREN_LIMIT],
     )
+    if len(children) > _NOTION_CHILDREN_LIMIT:
+        _append_children_paginated(
+            _client, page["id"], children[_NOTION_CHILDREN_LIMIT:],
+        )
     return {"id": page["id"], "url": page.get("url", "")}
 
 
@@ -348,8 +369,8 @@ def append_blocks(page_id: str, markdown_body: str) -> dict:
     children = _markdown_to_blocks(markdown_body)
     if not children:
         return {"appended_block_count": 0}
-    resp = _client.blocks.children.append(block_id=page_id, children=children)
-    return {"appended_block_count": len(resp.get("results", []))}
+    _append_children_paginated(_client, page_id, children)
+    return {"appended_block_count": len(children)}
 
 
 # ---------------------------------------------------------------------------
