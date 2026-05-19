@@ -12,6 +12,7 @@ register_slash_commands(app) attaches handlers; app.py calls it once.
 """
 
 import logging
+import re
 from typing import Any
 
 from services.agent import run as agent_run, BLOCKS_POSTED_SENTINEL
@@ -25,6 +26,29 @@ _USAGE_TEXT = (
     "  /김비서 research <질문>      딥리서치 (3-5분, KMS에 자동 기록)\n"
     "  /김비서 capture <URL|텍스트>  KMS에 캡처"
 )
+
+
+# Slack permalink shape: workspace.slack.com/archives/{C|D|G}<id>/p<ts>
+# C = public channel, D = DM, G = private channel/mpim
+_SLACK_PERMALINK_RE = re.compile(
+    r"https://[a-zA-Z0-9.-]+\.slack\.com/archives/([CDG][A-Z0-9]+)/p(\d+)"
+)
+_URL_RE = re.compile(r"^https?://", re.IGNORECASE)
+
+
+def _detect_capture_kind(input_text: str) -> tuple[str, str]:
+    """Detect capture input kind: permalink → URL → text (in that order).
+
+    Returns:
+        (kind, normalized_input) where kind ∈ {"permalink", "url", "text"}.
+        normalized_input is the stripped input ready for the next stage.
+    """
+    stripped = input_text.strip()
+    if _SLACK_PERMALINK_RE.match(stripped):
+        return ("permalink", stripped)
+    if _URL_RE.match(stripped):
+        return ("url", stripped)
+    return ("text", stripped)
 
 
 def _parse_subcommand(text: str) -> tuple[str, str]:

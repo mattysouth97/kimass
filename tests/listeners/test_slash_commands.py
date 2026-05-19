@@ -256,3 +256,20 @@ def test_research_trigger_string_appears_verbatim_in_system_prompt():
         "listeners/slash_commands.py::_handle_research relies on it for tier='deep' "
         "routing. Restore it or update both sides together."
     )
+
+
+@pytest.mark.parametrize("input_text, expected_kind", [
+    ("https://workspace.slack.com/archives/C123/p1234567890123456", "permalink"),
+    ("https://workspace.slack.com/archives/D123/p1234567890123456", "permalink"),  # DM channel
+    ("https://workspace.slack.com/archives/G123/p1234567890123456", "permalink"),  # group
+    ("https://example.com/article", "url"),
+    ("http://example.com/", "url"),
+    ("https://workspace.slack.com/archives/missing-format", "url"),  # malformed Slack URL
+    ("그냥 메모하고 싶은 텍스트", "text"),
+    ("", "text"),  # empty
+    ("not a url either", "text"),
+])
+def test_detect_capture_kind(input_text, expected_kind):
+    from listeners.slash_commands import _detect_capture_kind
+    kind, _ = _detect_capture_kind(input_text)
+    assert kind == expected_kind
