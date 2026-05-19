@@ -303,13 +303,24 @@ def deep_research(
 
 
 def _round_synthesize(query: str, sources: list, fetched: list) -> str:
-    """LLM synthesis call. Output budgeted to 6000 tokens to stay under per-call cap."""
+    """LLM synthesis call. Output budgeted to 6000 tokens to stay under per-call cap.
+
+    System prompt is strict about citation scope: only domains that appear in
+    the provided source URLs may be cited. Without this constraint the model
+    helpfully adds plausible-sounding citations (e.g. kpmg.com, kisti.re.kr)
+    drawn from training data, which the L3 citation gate then blocks. See
+    spec §6.3 verification surface for the failure-mode evidence.
+    """
     client = _get_anthropic_client()
     system = (
         "당신은 한국어 리서치 어시스턴트입니다. "
-        "주어진 출처들을 종합하여 마크다운 형식의 분석을 작성하세요. "
+        "**오직 아래에 제공된 출처들의 정보만 사용하여** 마크다운 형식의 분석을 작성하세요. "
+        "제공된 출처에 없는 사실은 포함하지 마세요. 일반 상식이나 학습 시 본 데이터를 끌어들이지 마세요. "
         "## 헤딩으로 섹션을 나누고, 핵심 인사이트를 굵게 표시하세요. "
-        "각 사실 옆에 (출처: 도메인) 형식으로 출처 표기하세요. "
+        "각 사실 옆에 (출처: 도메인) 형식으로 출처 표기하되, "
+        "도메인은 반드시 제공된 출처 목록의 URL에 나타나는 도메인이어야 합니다. "
+        "여러 출처가 같은 사실을 뒷받침할 때는 (출처: domain1.com) (출처: domain2.com)처럼 "
+        "각 도메인을 별도의 괄호로 표기하세요 — 쉼표로 묶지 마세요. "
         "출력은 약 800~2000자 한국어로."
     )
 
@@ -325,8 +336,15 @@ def _round_synthesize(query: str, sources: list, fetched: list) -> str:
     )
     user_msg = f"질문: {query}\n\n{sources_text}\n\n{fetched_text}"
 
+    # Sonnet 4.5 over Opus 4.7 here is deliberate: Opus tends to enrich
+    # synthesis with world-knowledge citations (e.g. kpmg.com, kisti.re.kr)
+    # even when the system prompt forbids citing outside the source list,
+    # which the L3 citation gate then blocks on every real query. Sonnet
+    # follows the constraint more literally. Cost is also ~5× lower.
+    # Other stages already use Sonnet (_decompose_query, _plan_research,
+    # contradiction_check); synthesis is now consistent with them.
     resp = client.messages.create(
-        model="claude-opus-4-7",
+        model="claude-sonnet-4-5",
         max_tokens=6000,
         system=system,
         messages=[{"role": "user", "content": user_msg}],
