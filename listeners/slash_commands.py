@@ -49,15 +49,23 @@ def _post_error(client: Any, command: dict, msg: str) -> None:
     client.chat_postMessage(channel=command["channel_id"], text=msg)
 
 
-def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
-    """Flow A: quick KB-first answer."""
-    if not args.strip():
-        _post_error(client, command, "❌ 질문 인자가 필요합니다. 예: `/김비서 ask BEMS 시장 동향`")
-        return
+def _run_agent_in_thread(
+    client: Any,
+    command: dict,
+    *,
+    user_text: str,
+    ack_text: str,
+) -> None:
+    """Shared agent-loop runner for /ask and /research.
 
+    Posts an ack bubble, captures its ts as the new thread_ts, runs
+    agent.run() under heartbeat protection, and posts the final answer
+    in the thread (unless BLOCKS_POSTED_SENTINEL says Block Kit was
+    already emitted directly to the thread).
+    """
     resp = client.chat_postMessage(
         channel=command["channel_id"],
-        text=f"💬 <@{command['user_id']}>의 질문을 처리 중…\n> {args}",
+        text=ack_text,
     )
     thread_ts = resp["ts"]
 
@@ -69,7 +77,7 @@ def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
     answer = run_with_heartbeat(
         _say_in_thread,
         lambda: agent_run(
-            user_text=args,
+            user_text=user_text,
             thread_ts=thread_ts,
             channel_id=command["channel_id"],
             slack_client=client,
@@ -81,6 +89,19 @@ def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
         client.chat_postMessage(
             channel=command["channel_id"], thread_ts=thread_ts, text=answer
         )
+
+
+def _handle_ask(client: Any, command: dict, args: str, logger) -> None:
+    """Flow A: quick KB-first answer."""
+    if not args.strip():
+        _post_error(client, command, "❌ 질문 인자가 필요합니다. 예: `/김비서 ask BEMS 시장 동향`")
+        return
+
+    _run_agent_in_thread(
+        client, command,
+        user_text=args,
+        ack_text=f"💬 <@{command['user_id']}>의 질문을 처리 중…\n> {args}",
+    )
 
 
 def register_slash_commands(app: Any) -> None:
@@ -95,11 +116,12 @@ def register_slash_commands(app: Any) -> None:
         # MUST be line 1: Slack's 3-sec ack window is hard physics.
         ack()
         subcommand, args = _parse_subcommand(command.get("text", ""))
+        if subcommand not in {"ask", "research", "capture"}:
+            _post_usage(client, command)
+            return
         try:
             if subcommand == "ask":
                 _handle_ask(client, command, args, logger)
-            elif subcommand not in {"research", "capture"}:
-                _post_usage(client, command)
             else:
                 # research and capture wired by later tasks
                 _post_usage(client, command)
