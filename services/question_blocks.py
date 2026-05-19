@@ -22,8 +22,13 @@ import uuid
 #   - actions block: ≤ 25 elements (we cap at 8 options + 1 Other = 9)
 #   - button text: ≤ 75 chars (we truncate with ellipsis if longer)
 #   - section text: ≤ 3000 chars (questions are far below)
+#   - action_id: must be unique within the containing block — each option
+#     button gets {OPTION_ACTION_ID_PREFIX}{idx}; the handler routes via
+#     OPTION_ACTION_ID_RE regex match (see listeners/questions.py).
 _MAX_OPTIONS = 8
 _BUTTON_TEXT_LIMIT = 75
+OPTION_ACTION_ID_PREFIX = "akq_option_"
+OPTION_ACTION_ID_RE = r"^akq_option_\d+$"
 
 # Pending-question store. Same shape and lifecycle story as _PENDING in
 # listeners/approvals.py, with a FIFO eviction guard for unbounded growth.
@@ -93,8 +98,12 @@ def build_question_blocks(
 
     Slack mrkdwn is used in the section text — `*굵게*`, `<url|텍스트>` work;
     standard markdown does not. The actions row carries:
-      - one button per option (action_id='akq_option', value='{qid}:{idx}')
+      - one button per option (action_id='akq_option_{idx}', value='{qid}:{idx}')
       - a final 'Other' button (action_id='akq_other', value='{qid}')
+
+    action_id must be unique within the block (Slack rejects duplicates with
+    'action_id "x" already exists'); the handler in listeners/questions.py
+    routes all akq_option_* via OPTION_ACTION_ID_RE.
     """
     capped = options[:_MAX_OPTIONS]
     elements: list[dict] = []
@@ -106,7 +115,7 @@ def build_question_blocks(
                 "text": _truncate(label),
                 "emoji": True,
             },
-            "action_id": "akq_option",
+            "action_id": f"{OPTION_ACTION_ID_PREFIX}{idx}",
             "value": f"{qid}:{idx}",
         })
     elements.append({

@@ -11,6 +11,7 @@ Slack에 게시합니다. 사용자가 버튼을 클릭하거나 모달에 직�
 """
 
 import logging
+import re
 from typing import Any
 
 from services import question_blocks as _qb_mod
@@ -61,7 +62,7 @@ def register_questions(app) -> None:
     - @app.view("akq_other_modal")    — 모달 제출
     """
 
-    @app.action("akq_option")
+    @app.action(re.compile(_qb_mod.OPTION_ACTION_ID_RE))
     def handle_akq_option(ack, body, client, logger):
         ack()
         # body["actions"][0]["value"] 형식: "{qid}:{idx}"
