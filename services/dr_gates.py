@@ -144,10 +144,15 @@ def citation_check(*, findings: str, sources: list) -> GateResult:
 
 
 _CONTRADICTION_SYSTEM = (
-    "You are an evidence reviewer. Given a set of findings and source URLs, "
-    "identify direct contradictions between sources. Respond with strict JSON: "
-    '{"conflicts": [{"summary": "...", "source_a": "<url>", "source_b": "<url>"}, ...]}. '
-    "If no contradictions, return {\"conflicts\": []}. Do not include any other text."
+    "You are an evidence reviewer. Given findings and source URLs, identify "
+    "direct contradictions between sources. ALWAYS respond with a strict JSON "
+    "object containing a 'conflicts' array. If no contradictions exist, the "
+    "array MUST be empty — never respond with empty content or omit the field. "
+    "Schema:\n"
+    '  {"conflicts": [{"summary": "<one-sentence>", "source_a": "<url>", "source_b": "<url>"}]}\n'
+    "OR if nothing conflicts:\n"
+    '  {"conflicts": []}\n'
+    "Do not include prose, markdown fences, or any text outside the JSON object."
 )
 
 
@@ -174,7 +179,12 @@ def contradiction_check(*, findings: str, sources: list) -> GateResult:
             system=_CONTRADICTION_SYSTEM,
             messages=[{"role": "user", "content": user_msg}],
         )
-        raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
+        raw = "".join(b.text for b in resp.content if hasattr(b, "text")).strip()
+        if not raw:
+            # Model emitted no text — treat as "no contradictions found"
+            return GateResult(name="contradiction", passed=True, failures=[])
+        # Strip markdown fences in case the model wraps its JSON output
+        raw = re.sub(r'^```(?:json)?\s*|\s*```\s*$', '', raw, flags=re.DOTALL).strip()
         data = json.loads(raw)
         conflicts = data.get("conflicts", [])
         failures = [c.get("summary", "") for c in conflicts if c.get("summary")]

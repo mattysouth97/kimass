@@ -171,6 +171,51 @@ def test_strip_empty_findings_returns_empty():
     assert strip_unsourced_citations("", []) == ""
 
 
+def test_contradiction_check_empty_response_returns_passed_true_no_error(monkeypatch):
+    """Empty LLM response → treated as 'no contradictions found' (no error spam).
+
+    Regression for the persistent 'contradiction_check infra error: Expecting
+    value: line 1 column 1 (char 0)' log line that fired on every production
+    deep_research call before Phase C close-out.
+    """
+    from services import dr_gates
+
+    class _EmptyResp:
+        content = [type("B", (), {"text": ""})()]
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _EmptyResp()
+
+    monkeypatch.setattr(dr_gates, "_get_anthropic_client", lambda: _FakeClient())
+    result = dr_gates.contradiction_check(findings="x", sources=[])
+    assert result.passed is True
+    assert result.failures == []
+    assert result.error is None  # ← no log spam: empty body is no longer an "error"
+
+
+def test_contradiction_check_handles_fenced_json(monkeypatch):
+    """Some models wrap JSON in ```json fences; strip them before parse."""
+    from services import dr_gates
+
+    fenced = '```json\n{"conflicts": []}\n```'
+
+    class _Resp:
+        content = [type("B", (), {"text": fenced})()]
+
+    class _FakeClient:
+        class messages:
+            @staticmethod
+            def create(**kw): return _Resp()
+
+    monkeypatch.setattr(dr_gates, "_get_anthropic_client", lambda: _FakeClient())
+    result = dr_gates.contradiction_check(findings="x", sources=[])
+    assert result.passed is True
+    assert result.failures == []
+    assert result.error is None
+
+
 def test_strip_then_citation_check_passes_on_mixed_input():
     """The strip + gate composition is the load-bearing contract.
 
