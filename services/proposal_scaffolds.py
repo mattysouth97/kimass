@@ -152,3 +152,20 @@ def render_swot_pest(swot: SWOT, pest: PEST) -> str:
         ],
     )
     return f"{swot_tbl}\n\n{pest_tbl}"
+
+
+# ---------------------------------------------------------------------------
+# Scaffold 5 — 정량 기여도 산식 box
+# ---------------------------------------------------------------------------
+
+
+def render_contribution_formula(
+    name: str, numerator: str, denominator: str, unit: str = "%"
+) -> str:
+    """정량 기여도 산식 box — a 지표명 + 산식 single-row table.
+
+    SDMI 제안서 p.47 form, e.g.
+    "목표관리제 기여도 = 목표관리제 감축량 ÷ 국가 감축목표 × 100 (%)".
+    """
+    formula = f"{numerator or _MISSING} ÷ {denominator or _MISSING} × 100 ({unit})"
+    return _md_table(["지표", "산식"], [[name or _MISSING, formula]])

@@ -103,3 +103,22 @@ def test_render_swot_pest_has_all_quadrants_and_factors():
 def test_render_swot_pest_empty_degrades():
     out = ps.render_swot_pest(ps.SWOT(), ps.PEST())
     assert "[확인 필요]" in out
+
+
+def test_render_contribution_formula_builds_division_expression():
+    out = ps.render_contribution_formula(
+        "목표관리제 기여도", "목표관리제 감축량", "국가 감축목표"
+    )
+    assert "지표" in out and "산식" in out
+    assert "목표관리제 기여도" in out
+    assert "목표관리제 감축량 ÷ 국가 감축목표 × 100 (%)" in out
+
+
+def test_render_contribution_formula_custom_unit():
+    out = ps.render_contribution_formula("원단위", "배출량", "생산량", unit="tCO2/톤")
+    assert "(tCO2/톤)" in out
+
+
+def test_render_contribution_formula_empty_degrades():
+    out = ps.render_contribution_formula("", "", "")
+    assert "[확인 필요]" in out
