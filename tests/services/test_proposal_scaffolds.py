@@ -122,3 +122,35 @@ def test_render_contribution_formula_custom_unit():
 def test_render_contribution_formula_empty_degrades():
     out = ps.render_contribution_formula("", "", "")
     assert "[확인 필요]" in out
+
+
+def test_scaffold_renderers_registry_has_five_keys():
+    assert set(ps.SCAFFOLD_RENDERERS) == {
+        "trinity",
+        "phase_roadmap",
+        "benchmark_table",
+        "swot_pest",
+        "contribution_formula",
+    }
+
+
+def test_all_scaffold_examples_mentions_every_scaffold_type():
+    out = ps.all_scaffold_examples()
+    # the scaffold:NAME section headers are present
+    for name in ps.SCAFFOLD_RENDERERS:
+        assert name in out
+    # and each renderer actually produced content — these tokens appear ONLY in
+    # rendered output, never in the section-header strings, so they guard
+    # against a renderer silently becoming a no-op
+    assert "요인분해" in out               # trinity rendered (example goal text)
+    assert "전략목표" in out               # phase_roadmap rendered (row label)
+    assert "산업부문 자발적협약" in out      # benchmark_table rendered (row data)
+    assert "강점(S)" in out                # swot_pest rendered (table header)
+    assert "÷" in out                      # contribution_formula rendered (formula op)
+
+
+def test_all_scaffold_examples_round_trips_through_hierarchy():
+    # Every example block must parse without error into Block objects.
+    blocks = to_korean_hierarchy(ps.all_scaffold_examples())
+    assert len(blocks) > 0
+    assert any(isinstance(b, TableBlock) for b in blocks)

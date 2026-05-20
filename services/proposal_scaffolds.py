@@ -169,3 +169,79 @@ def render_contribution_formula(
     """
     formula = f"{numerator or _MISSING} ÷ {denominator or _MISSING} × 100 ({unit})"
     return _md_table(["지표", "산식"], [[name or _MISSING, formula]])
+
+
+# ---------------------------------------------------------------------------
+# Registry + canonical examples (consumed by the draft prompt)
+# ---------------------------------------------------------------------------
+
+
+SCAFFOLD_RENDERERS = {
+    "trinity": render_trinity,
+    "phase_roadmap": render_phase_roadmap,
+    "benchmark_table": render_benchmark_table,
+    "swot_pest": render_swot_pest,
+    "contribution_formula": render_contribution_formula,
+}
+
+
+def all_scaffold_examples() -> str:
+    """Render one canonical example of every scaffold, concatenated.
+
+    ``propose_pipeline._expand_draft`` injects this into the draft prompt's
+    ``{scaffold_examples}`` slot so the drafting LLM emits Ch03 body Markdown
+    in these exact shapes.
+    """
+    # NOTE: when a renderer is added to SCAFFOLD_RENDERERS, add an example block here too.
+    blocks = [
+        "### scaffold:trinity — 과업별 세부 추진 (과업목표/주요내용/추진방법)",
+        render_trinity(
+            "관리업체의 온실가스 배출 특성을 요인분해 분석한다.",
+            ["업종별 배출량·감축량 미시자료 수집", "탄소·에너지 원단위 산출"],
+            ["통계 모델링으로 요인별 기여도 분석", "시나리오 분석으로 미래 배출량 추정"],
+        ),
+        "### scaffold:phase_roadmap — 중장기 로드맵",
+        render_phase_roadmap(
+            "산업·발전부문 목표관리제의 체계적 이행",
+            [
+                Phase("Phase I (’25)", "이행역량 강화", ["온·오프라인 교육", "DB화"]),
+                Phase("Phase II (’26)", "제도 개편", ["배출권거래제 연계"]),
+                Phase("Phase III (’27)", "제도 확산", ["중소기업 간이 MRV"]),
+            ],
+        ),
+        "### scaffold:benchmark_table — 해외 벤치마크 비교",
+        render_benchmark_table(
+            [
+                BenchmarkRow(
+                    "독일", "산업부문 자발적협약",
+                    "에너지원단위 목표 달성 시 인센티브", "원단위 목표 보정 방법론",
+                ),
+                BenchmarkRow(
+                    "영국", "기후변화협약(CCA)",
+                    "2년 단위 감축목표 이행", "목표 미달 시 패널티 구조",
+                ),
+            ]
+        ),
+        "### scaffold:swot_pest — 현황진단",
+        render_swot_pest(
+            SWOT(
+                strengths=["10년 이상 제도 운영 데이터"],
+                weaknesses=["제도 간 연계성 부족"],
+                opportunities=["ESG 공시 확산"],
+                threats=["경기 변동에 따른 배출 영향"],
+            ),
+            PEST(
+                political=["탄녹위 제도개선 요구"],
+                economic=["에너지가격 변동"],
+                social=["소비자 인식 변화"],
+                technological=["감축기술 고도화"],
+            ),
+        ),
+        "### scaffold:contribution_formula — 정량 기여도 산식",
+        render_contribution_formula(
+            "목표관리제 기여도",
+            "목표관리제 온실가스 감축량",
+            "연간 국가 온실가스 감축목표",
+        ),
+    ]
+    return "\n\n".join(blocks)
