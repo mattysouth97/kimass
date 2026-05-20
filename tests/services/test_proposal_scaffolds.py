@@ -76,3 +76,30 @@ def test_render_benchmark_table_has_four_columns():
 def test_render_benchmark_table_empty_degrades():
     out = ps.render_benchmark_table([])
     assert "[확인 필요]" in out
+
+
+def test_render_swot_pest_has_all_quadrants_and_factors():
+    swot = ps.SWOT(
+        strengths=["10년 운영 데이터"],
+        weaknesses=["연계성 부족"],
+        opportunities=["ESG 공시 확산"],
+        threats=["경기 변동"],
+    )
+    pest = ps.PEST(
+        political=["탄녹위 요구"],
+        economic=["에너지가격"],
+        social=["소비자 인식"],
+        technological=["감축기술"],
+    )
+    out = ps.render_swot_pest(swot, pest)
+    for label in ("강점(S)", "약점(W)", "기회(O)", "위협(T)"):
+        assert label in out
+    for label in ("정책(P)", "경제(E)", "사회(S)", "기술(T)"):
+        assert label in out
+    assert "10년 운영 데이터" in out
+    assert "탄녹위 요구" in out
+
+
+def test_render_swot_pest_empty_degrades():
+    out = ps.render_swot_pest(ps.SWOT(), ps.PEST())
+    assert "[확인 필요]" in out

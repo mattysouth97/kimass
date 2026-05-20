@@ -105,3 +105,50 @@ def render_benchmark_table(rows: list[BenchmarkRow]) -> str:
     header = ["국가", "제도·정책명", "주요내용", "벤치마킹 요소"]
     body = [[r.country, r.system_name, r.summary, r.benchmark_point] for r in rows]
     return _md_table(header, body)
+
+
+# ---------------------------------------------------------------------------
+# Scaffold 4 — SWOT 2×2 grid + PEST 4-요인 cascade
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class SWOT:
+    strengths: list[str] = field(default_factory=list)
+    weaknesses: list[str] = field(default_factory=list)
+    opportunities: list[str] = field(default_factory=list)
+    threats: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PEST:
+    political: list[str] = field(default_factory=list)
+    economic: list[str] = field(default_factory=list)
+    social: list[str] = field(default_factory=list)
+    technological: list[str] = field(default_factory=list)
+
+
+def render_swot_pest(swot: SWOT, pest: PEST) -> str:
+    """현황진단 scaffold — a SWOT 2×2 grid stacked above a PEST cascade.
+
+    SDMI 제안서 p.62 form. Two tables separated by a blank line; the draft
+    author may prepend each with a ``<표 ...>`` caption line.
+    """
+    swot_tbl = _md_table(
+        ["강점(S)", "약점(W)"],
+        [
+            [_joined(swot.strengths), _joined(swot.weaknesses)],
+            ["기회(O)", "위협(T)"],
+            [_joined(swot.opportunities), _joined(swot.threats)],
+        ],
+    )
+    pest_tbl = _md_table(
+        ["구분", "주요 영향요인"],
+        [
+            ["정책(P)", _joined(pest.political)],
+            ["경제(E)", _joined(pest.economic)],
+            ["사회(S)", _joined(pest.social)],
+            ["기술(T)", _joined(pest.technological)],
+        ],
+    )
+    return f"{swot_tbl}\n\n{pest_tbl}"
