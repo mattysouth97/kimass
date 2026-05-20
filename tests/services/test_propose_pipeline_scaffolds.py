@@ -55,3 +55,19 @@ def test_rfp_extractor_prompt_declares_proposal_class():
     assert "proposal_class" in txt
     for cls in ("연구용역", "시범사업", "제도개선"):
         assert cls in txt
+
+
+# --- Task 8 ----------------------------------------------------------------
+
+
+def test_outline_prompt_declares_subsections_and_scaffold_types():
+    txt = (_REFS / "outline-prompt.md").read_text(encoding="utf-8")
+    assert "subsections" in txt
+    assert "scaffold_type" in txt
+    # placeholders must be single-brace so _generate_outline can substitute
+    for slot in ("{required_sections}", "{deck_summary}", "{proposal_class}"):
+        assert slot in txt
+    # all five scaffold type names must be enumerated
+    for name in ("trinity", "phase_roadmap", "benchmark_table",
+                 "swot_pest", "contribution_formula"):
+        assert name in txt
