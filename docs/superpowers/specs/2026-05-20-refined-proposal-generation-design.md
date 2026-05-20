@@ -93,7 +93,9 @@ Dataclasses: `Phase(label, goal, tasks)`, `BenchmarkRow(country, system_name, su
 
 ### 6.5 Linter placeholder grammar
 
-[citation_lint.py](../../../skills/propose/scripts/citation_lint.py) treats a factual paragraph carrying an explicit-placeholder marker — `(예시)`, `(안)`, or `ILLUSTRATIVE` — and no citation as a **placeholder paragraph**: excluded from both the `factual` denominator and the `flagged` set, counted instead under a new `placeholder_paragraphs` output key. This matches how the reference proposals mark "this is illustrative, not a load-bearing claim."
+[citation_lint.py](../../../skills/propose/scripts/citation_lint.py) treats a factual paragraph carrying an explicit-placeholder marker — `(예시)` or `ILLUSTRATIVE` — and no citation as a **placeholder paragraph**: excluded from both the `factual` denominator and the `flagged` set, counted instead under a new `placeholder_paragraphs` output key. This matches how the reference proposals mark "this is illustrative, not a load-bearing claim."
+
+> **Note (revised during Task 12):** `(안)` was dropped from the marker set. In Korean it is an *inline* qualifier — `예산(안)` ("draft budget"), `목표(안)` — not a paragraph-level marker, so matching it would silently exempt draft budget/figure claims (the highest-stakes citations) from the gate. The Task 10 draft prompt instructs the LLM to mark illustrative content only with `(예시)`, so dropping `(안)` loses no intended coverage.
 
 ### 6.6 PPTX writer
 
