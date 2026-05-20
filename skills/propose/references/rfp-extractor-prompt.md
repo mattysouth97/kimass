@@ -19,11 +19,16 @@ You are a Korean public-procurement analyst. You read a tender document and retu
 3. evaluation_criteria 의 weight_pct 합은 100 이어야 한다.
    합이 100 이 아니면 evaluation_criteria 를 null 로 둔다.
 4. 각 required_section 에는 source_line 필드를 채워 원문 라인 번호로 근거를 남긴다.
-5. 응답은 JSON 객체 하나. 추가 설명 금지.
+5. proposal_class 는 과업의 성격을 아래 셋 중 하나로 분류한다 (확신이 없으면 "연구용역").
+   - "연구용역": 현황 분석·조사·로드맵 수립이 주된 과업 (분석 → 발전방안 → 보고서)
+   - "시범사업": 실제 사업의 추진·운영·실증이 과업에 포함됨
+   - "제도개선": 기존 제도·지침의 개정·개선 설계가 주된 과업
+6. 응답은 JSON 객체 하나. 추가 설명 금지.
 
 반환 JSON 스키마:
 {
   "project_name": string | null,
+  "proposal_class": "연구용역" | "시범사업" | "제도개선" | null,
   "agency": string | null,
   "deadline": string | null,              // ISO-8601 권장
   "budget_krw": number | null,            // 숫자(원 단위)
@@ -88,6 +93,7 @@ Expected output:
 ```json
 {
   "project_name": "서울면중초 그린스마트 미래학교 개축공사 BEMS 자동제어",
+  "proposal_class": "시범사업",
   "agency": "서울특별시 중부교육지원청",
   "deadline": "2026-05-20T15:00",
   "budget_krw": null,
