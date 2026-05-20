@@ -662,7 +662,7 @@ def _compose_via_document(
     ctx,
     format: str,
 ) -> Path:
-    """Run the ProposalDocument compose for one of pdf / docx / hwpx / hwp.
+    """Run the ProposalDocument compose for one of pdf / docx / pptx / hwpx / hwp.
 
     1. Load config (company / client / schedule) with graceful fallback.
     2. Build the format-agnostic ``ProposalDocument``.
