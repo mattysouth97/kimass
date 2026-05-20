@@ -105,6 +105,26 @@ def test_render_swot_pest_empty_degrades():
     assert "[확인 필요]" in out
 
 
+def test_render_swot_pest_does_not_emit_labels_as_a_data_row():
+    """Regression — SWOT quadrant labels belong in the 구분 column, never as a
+    standalone table row.
+
+    The earlier form was a 2-column table whose third data row WAS the literal
+    ``기회(O) | 위협(T)`` label pair: a reader of the DOCX/PPTX saw labels jammed
+    mid-body instead of a clean diagnosis table, and the malformed shape
+    propagated into the draft prompt via all_scaffold_examples(). Substring
+    checks could not catch it — this asserts on row structure.
+    """
+    swot = ps.SWOT(
+        strengths=["s"], weaknesses=["w"],
+        opportunities=["o"], threats=["t"],
+    )
+    out = ps.render_swot_pest(swot, ps.PEST())
+    assert "| 기회(O) | 위협(T) |" not in out   # labels never alone on a row
+    assert "| 기회(O) | o |" in out             # label sits beside its content
+    assert "| 위협(T) | t |" in out
+
+
 def test_render_contribution_formula_builds_division_expression():
     out = ps.render_contribution_formula(
         "목표관리제 기여도", "목표관리제 감축량", "국가 감축목표"
@@ -154,3 +174,16 @@ def test_all_scaffold_examples_round_trips_through_hierarchy():
     blocks = to_korean_hierarchy(ps.all_scaffold_examples())
     assert len(blocks) > 0
     assert any(isinstance(b, TableBlock) for b in blocks)
+
+
+def test_all_scaffold_examples_block_count_matches_registry():
+    """AD-2 guard — every registered scaffold contributes exactly one example
+    block.
+
+    If a renderer is added to SCAFFOLD_RENDERERS but no matching example block
+    is added to all_scaffold_examples(), the draft prompt would ship missing
+    that scaffold's shape. The per-name substring checks above cannot detect a
+    *new* renderer with no example; this count assertion does.
+    """
+    out = ps.all_scaffold_examples()
+    assert out.count("### scaffold:") == len(ps.SCAFFOLD_RENDERERS)

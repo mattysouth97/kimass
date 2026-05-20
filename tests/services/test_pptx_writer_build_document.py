@@ -159,6 +159,41 @@ def test_table_only_heading_group_skips_the_empty_body_slide(tmp_path):
     assert len(prs.slides) == 3
 
 
+def test_ragged_table_row_keeps_all_cells(tmp_path):
+    """A markdown data row wider than the header must not lose cells.
+
+    _parse_md_table splits on '|' without normalizing row width; if the table
+    is sized to the header alone, an over-wide row silently drops its extra
+    cells when it reaches a .pptx surface.
+    """
+    from services.pptx_writer import build_document
+
+    cover = CoverPage(client_logo_path="", project_name="P", organization_name="O")
+    submission = SubmissionForm(
+        project_name="P", organization="O", pm="", period="", participants="",
+        contact="", salutation="", submitted_at="",
+    )
+    footer = FooterSpec(project_name="P", organization="O")
+    ch = Chapter(number=1, title="C1", blocks=[
+        HeadingBlock(level=2, text="표"),
+        TableBlock(markdown="| A | B |\n|---|---|\n| 1 | 2 | 3 |\n", caption="표 1"),
+    ])
+    doc = ProposalDocument(
+        cover=cover, submission_form=submission,
+        toc=[TocEntry(chapter_no=1, title="C1")], chapters=[ch], footer=footer,
+    )
+    out = tmp_path / "p.pptx"
+    build_document(doc, out)
+    prs = Presentation(str(out))
+    cells = [
+        cell.text
+        for slide in prs.slides for shape in slide.shapes
+        if shape.has_table
+        for row in shape.table.rows for cell in row.cells
+    ]
+    assert "3" in cells  # the over-wide third cell survived
+
+
 def test_validate_passes_for_built_file(tmp_path, sample_proposal):
     from services.pptx_writer import build_document, validate
 

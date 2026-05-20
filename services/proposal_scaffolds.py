@@ -129,17 +129,23 @@ class PEST:
 
 
 def render_swot_pest(swot: SWOT, pest: PEST) -> str:
-    """현황진단 scaffold — a SWOT 2×2 grid stacked above a PEST cascade.
+    """현황진단 scaffold — a SWOT 4-요인 표 stacked above a PEST cascade.
 
-    SDMI 제안서 p.62 form. Two tables separated by a blank line; the draft
+    SDMI 제안서 p.62 form. Both render as a 구분/내용 table: a true 2×2 grid
+    needs multi-line labelled cells, which the ``| ... |`` markdown the
+    DOCX/PDF/HWPX/PPTX writers consume cannot express — so each SWOT quadrant
+    label sits in the 구분 column beside its content, parallel to PEST. (An
+    earlier form placed 기회(O)/위협(T) as a standalone data row, which read as
+    labels jammed mid-body.) Two tables separated by a blank line; the draft
     author may prepend each with a ``<표 ...>`` caption line.
     """
     swot_tbl = _md_table(
-        ["강점(S)", "약점(W)"],
+        ["구분", "주요 내용"],
         [
-            [_joined(swot.strengths), _joined(swot.weaknesses)],
-            ["기회(O)", "위협(T)"],
-            [_joined(swot.opportunities), _joined(swot.threats)],
+            ["강점(S)", _joined(swot.strengths)],
+            ["약점(W)", _joined(swot.weaknesses)],
+            ["기회(O)", _joined(swot.opportunities)],
+            ["위협(T)", _joined(swot.threats)],
         ],
     )
     pest_tbl = _md_table(

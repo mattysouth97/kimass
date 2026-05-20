@@ -199,7 +199,10 @@ def _render_table_block(slide, table_block: TableBlock) -> None:
     if not header:
         return
     n_rows = len(rows) + 1
-    n_cols = len(header)
+    # Guard against ragged markdown: _parse_md_table splits on '|' without
+    # normalizing width, so a data row wider than the header must still get
+    # enough columns or its extra cells are silently dropped on this surface.
+    n_cols = max(len(header), max((len(r) for r in rows), default=0))
     graphic = slide.shapes.add_table(
         n_rows, n_cols,
         Inches(0.7), Inches(1.5), Inches(12.0), Inches(min(5.4, 0.5 * n_rows)),
