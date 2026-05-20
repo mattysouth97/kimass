@@ -157,3 +157,20 @@ def test_table_only_heading_group_skips_the_empty_body_slide(tmp_path):
     prs = Presentation(str(out))
     # cover + divider + 1 table slide = 3 — NO empty body slide
     assert len(prs.slides) == 3
+
+
+def test_validate_passes_for_built_file(tmp_path, sample_proposal):
+    from services.pptx_writer import build_document, validate
+
+    out = tmp_path / "proposal.pptx"
+    build_document(sample_proposal, out)
+    validate(out)  # must not raise
+
+
+def test_validate_raises_on_garbage_file(tmp_path):
+    from services.pptx_writer import PptxValidationError, validate
+
+    bad = tmp_path / "broken.pptx"
+    bad.write_text("이것은 pptx 파일이 아닙니다", encoding="utf-8")
+    with pytest.raises(PptxValidationError):
+        validate(bad)

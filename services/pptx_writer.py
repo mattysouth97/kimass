@@ -271,3 +271,23 @@ def build_document(doc: ProposalDocument, out_path: Path) -> Path:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(out_path))
     return out_path
+
+
+# ---------------------------------------------------------------------------
+# Validation
+# ---------------------------------------------------------------------------
+
+
+def validate(path: Path) -> None:
+    """Verify *path* re-opens as a valid .pptx.
+
+    Raises:
+        PptxValidationError: if the file cannot be opened by python-pptx.
+    """
+    path = Path(path)
+    try:
+        Presentation(str(path))
+    except Exception as exc:  # noqa: BLE001
+        raise PptxValidationError(
+            f".pptx 파일 검증 실패: {path.name} — {exc}"
+        ) from exc
