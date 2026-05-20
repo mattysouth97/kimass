@@ -90,3 +90,70 @@ def test_pptx_reopens_and_has_cover_plus_dividers(tmp_path, sample_proposal):
     prs = Presentation(str(out))
     # cover (1) + 3 chapter dividers = at least 4 slides
     assert len(prs.slides) >= 4
+
+
+def _all_text(prs) -> str:
+    out: list[str] = []
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            if shape.has_text_frame:
+                for para in shape.text_frame.paragraphs:
+                    for run in para.runs:
+                        out.append(run.text)
+            if shape.has_table:
+                for row in shape.table.rows:
+                    for cell in row.cells:
+                        out.append(cell.text)
+    return "\n".join(out)
+
+
+def test_content_slides_carry_heading_and_paragraph_text(tmp_path, sample_proposal):
+    from services.pptx_writer import build_document
+
+    out = tmp_path / "proposal.pptx"
+    build_document(sample_proposal, out)
+    text = _all_text(Presentation(str(out)))
+    assert "전략 개요" in text
+    assert "통합 전략을 수립한다." in text
+
+
+def test_table_block_becomes_a_pptx_table(tmp_path, sample_proposal):
+    from services.pptx_writer import build_document
+
+    out = tmp_path / "proposal.pptx"
+    build_document(sample_proposal, out)
+    prs = Presentation(str(out))
+    table_cells = [
+        cell.text
+        for slide in prs.slides
+        for shape in slide.shapes
+        if shape.has_table
+        for row in shape.table.rows
+        for cell in row.cells
+    ]
+    assert "회사명" in table_cells
+    assert "더키(주)" in table_cells
+
+
+def test_table_only_heading_group_skips_the_empty_body_slide(tmp_path):
+    from services.pptx_writer import build_document
+
+    cover = CoverPage(client_logo_path="", project_name="P", organization_name="O")
+    submission = SubmissionForm(
+        project_name="P", organization="O", pm="", period="", participants="",
+        contact="", salutation="", submitted_at="",
+    )
+    footer = FooterSpec(project_name="P", organization="O")
+    ch = Chapter(number=1, title="C1", blocks=[
+        HeadingBlock(level=2, text="표만 있는 절"),
+        TableBlock(markdown="| A | B |\n|---|---|\n| 1 | 2 |\n", caption="표 1"),
+    ])
+    doc = ProposalDocument(
+        cover=cover, submission_form=submission,
+        toc=[TocEntry(chapter_no=1, title="C1")], chapters=[ch], footer=footer,
+    )
+    out = tmp_path / "p.pptx"
+    build_document(doc, out)
+    prs = Presentation(str(out))
+    # cover + divider + 1 table slide = 3 — NO empty body slide
+    assert len(prs.slides) == 3
