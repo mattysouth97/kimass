@@ -109,3 +109,17 @@ def test_generate_outline_defaults_class_when_absent(monkeypatch):
     pp._generate_outline({"required_sections": ["a", "b", "c"]}, {"deck": {}})
 
     assert "연구용역" in sink["prompt"]
+
+
+# --- Task 10 ---------------------------------------------------------------
+
+
+def test_draft_prompt_carries_scaffold_examples_slot_and_vocabulary():
+    txt = (_REFS / "draft-prompt.md").read_text(encoding="utf-8")
+    assert "{scaffold_examples}" in txt
+    assert "scaffold_type" in txt
+    # cross-reference vocabulary must be enumerated
+    assert "앞서 분석한" in txt
+    # existing slots must survive the rewrite
+    for slot in ("{outline}", "{references}", "{tender_text}"):
+        assert slot in txt
