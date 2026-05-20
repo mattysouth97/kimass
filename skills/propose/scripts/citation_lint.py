@@ -18,6 +18,7 @@ Output JSON shape:
     {
       "total_paragraphs": int,
       "factual_paragraphs": int,
+      "placeholder_paragraphs": int,
       "flagged_paragraphs": int,
       "unsourced_ratio": float,
       "threshold": float,
@@ -39,6 +40,7 @@ PERCENT_RE = re.compile(r"\d+(?:\.\d+)?\s*%")
 CURRENCY_RE = re.compile(r"(원|₩|KRW|\$|USD|억|만원)")
 DATE_RE = re.compile(r"(\d{4}[-./]\d{1,2}(?:[-./]\d{1,2})?|\d{4}년\s*\d{1,2}월)")
 KOREAN_PROPER_RE = re.compile(r"[가-힣]{2,}(?:공사|공단|구청|시청|부|청|원|위원회|주식회사|\(주\))")
+PLACEHOLDER_RE = re.compile(r"\(예시\)|(?<!\w)ILLUSTRATIVE(?!\w)")
 
 
 def _is_factual(paragraph: str) -> str | None:
@@ -87,6 +89,7 @@ def lint(markdown_text: str) -> dict:
         paragraphs.append((buf_start, "\n".join(buf)))
 
     factual = 0
+    placeholder = 0
     flagged: list[dict] = []
     for line_no, para in paragraphs:
         if _is_structural(para):
@@ -94,8 +97,14 @@ def lint(markdown_text: str) -> dict:
         reason = _is_factual(para)
         if reason is None:
             continue
+        has_citation = bool(CITATION_RE.search(para))
+        if not has_citation and PLACEHOLDER_RE.search(para):
+            # Explicit illustrative/draft marker — not a load-bearing claim;
+            # excluded from the factual denominator AND the flagged set.
+            placeholder += 1
+            continue
         factual += 1
-        if not CITATION_RE.search(para):
+        if not has_citation:
             excerpt = para.strip()[:180]
             flagged.append({"line_no": line_no, "excerpt": excerpt, "reason": reason})
 
@@ -103,6 +112,7 @@ def lint(markdown_text: str) -> dict:
     return {
         "total_paragraphs": len(paragraphs),
         "factual_paragraphs": factual,
+        "placeholder_paragraphs": placeholder,
         "flagged_paragraphs": len(flagged),
         "unsourced_ratio": round(unsourced_ratio, 4),
         "flagged_excerpts": flagged,
