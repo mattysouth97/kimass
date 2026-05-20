@@ -53,3 +53,31 @@ def render_trinity(goal: str, content: list[str], method: list[str]) -> str:
     for item in method or [_MISSING]:
         lines.append(f"  - {item}")
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Scaffold 2 — Phase I/II/III 중장기 로드맵
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Phase:
+    """One column of a Phase I/II/III roadmap."""
+
+    label: str  # e.g. "Phase I ('25)"
+    goal: str  # 전략목표 for this phase
+    tasks: list[str] = field(default_factory=list)  # 전략과제
+
+
+def render_phase_roadmap(vision: str, phases: list[Phase]) -> str:
+    """중장기 로드맵 — a vision line + a 전략목표/전략과제 × phase matrix.
+
+    SDMI 제안서 p.61 form. The table columns are the phases; the rows are
+    전략목표 then 전략과제.
+    """
+    phases = phases or [Phase(label=_MISSING, goal=_MISSING, tasks=[])]
+    header = ["구분"] + [p.label for p in phases]
+    goal_row = ["전략목표"] + [p.goal or _MISSING for p in phases]
+    task_row = ["전략과제"] + [_joined(p.tasks) for p in phases]
+    table = _md_table(header, [goal_row, task_row])
+    return f"비전: {vision or _MISSING}\n\n{table}"

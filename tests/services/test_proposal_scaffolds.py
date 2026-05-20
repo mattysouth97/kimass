@@ -37,3 +37,26 @@ def test_render_trinity_survives_to_korean_hierarchy():
     markers = [b.marker for b in blocks if isinstance(b, ParagraphBlock)]
     assert "n" in markers   # label lines → level-1 ■ marker
     assert "Ÿ" in markers   # detail lines → level-2 marker
+
+
+def test_render_phase_roadmap_columns_are_phases():
+    phases = [
+        ps.Phase(label="Phase I", goal="역량 강화", tasks=["교육", "DB화"]),
+        ps.Phase(label="Phase II", goal="제도 개편", tasks=["연계"]),
+    ]
+    out = ps.render_phase_roadmap("체계적 이행", phases)
+    assert "비전: 체계적 이행" in out
+    assert "Phase I" in out and "Phase II" in out
+    assert "전략목표" in out and "전략과제" in out
+    assert "교육 / DB화" in out
+
+
+def test_render_phase_roadmap_table_parses_as_table_block():
+    md = ps.render_phase_roadmap("비전 문장", [ps.Phase("P1", "목표1", ["과제1"])])
+    blocks = to_korean_hierarchy(md)
+    assert any(isinstance(b, TableBlock) for b in blocks)
+
+
+def test_render_phase_roadmap_empty_phases_degrades():
+    out = ps.render_phase_roadmap("비전", [])
+    assert "[확인 필요]" in out
