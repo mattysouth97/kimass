@@ -144,3 +144,23 @@ def test_expand_draft_injects_scaffold_examples(monkeypatch):
     assert "{scaffold_examples}" not in sink["prompt"]
     # render_trinity's canonical example contributes the 과업목표 label
     assert "과업목표" in sink["prompt"]
+
+
+# --- Task 16 ---------------------------------------------------------------
+
+
+def test_pptx_is_a_valid_format():
+    from services import propose_pipeline as pp
+
+    assert "pptx" in pp._VALID_FORMATS
+
+
+def test_compose_via_document_writes_pptx(tmp_path):
+    from services import propose_pipeline as pp
+
+    intake = {"detected_fields": {"project_name": "테스트 용역"}}
+    out = pp._compose_via_document(
+        "## 추진전략\n- 본문 한 줄", intake, {"output_dir": str(tmp_path)}, "pptx"
+    )
+    assert Path(out).exists()
+    assert Path(out).suffix == ".pptx"

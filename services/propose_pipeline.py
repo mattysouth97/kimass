@@ -29,6 +29,7 @@ from services import hwpx_runner
 from services import notion_kb
 from services import docx_writer
 from services import pdf_writer
+from services import pptx_writer
 from services import proposal_data
 from services import proposal_document
 from services import proposal_finalize
@@ -694,6 +695,9 @@ def _compose_via_document(
     if format == "docx":
         out_path = output_dir / "proposal.docx"
         return docx_writer.build_document(doc, out_path)
+    if format == "pptx":
+        out_path = output_dir / "proposal.pptx"
+        return pptx_writer.build_document(doc, out_path)
     if format in ("hwpx", "hwp"):
         out_path = output_dir / "proposal.hwpx"
         return hwpx_runner.build_document(
@@ -732,7 +736,7 @@ def _build_summary(rfp: dict, outline: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-_VALID_FORMATS = {"hwpx", "hwp", "docx", "pdf"}
+_VALID_FORMATS = {"hwpx", "hwp", "docx", "pdf", "pptx"}
 
 
 def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -> dict:
@@ -871,7 +875,7 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     proposal_final_md = proposal_finalize.finalize(proposal_md)
 
     # Progress 8/9 — 문서 변환
-    _format_label = {"docx": "DOCX", "pdf": "PDF"}.get(format, "HWPX")
+    _format_label = {"docx": "DOCX", "pdf": "PDF", "pptx": "PPTX"}.get(format, "HWPX")
     _post_progress(ctx, step=8, total=9, label=f"{_format_label} 변환 및 문서 검증")
 
     # Step 9: compose — hwpx_runner (hwpx/hwp), docx_writer (docx), or
