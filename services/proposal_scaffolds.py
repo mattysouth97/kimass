@@ -81,3 +81,27 @@ def render_phase_roadmap(vision: str, phases: list[Phase]) -> str:
     task_row = ["전략과제"] + [_joined(p.tasks) for p in phases]
     table = _md_table(header, [goal_row, task_row])
     return f"비전: {vision or _MISSING}\n\n{table}"
+
+
+# ---------------------------------------------------------------------------
+# Scaffold 3 — 해외 벤치마크 비교표
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class BenchmarkRow:
+    country: str
+    system_name: str
+    summary: str
+    benchmark_point: str
+
+
+def render_benchmark_table(rows: list[BenchmarkRow]) -> str:
+    """해외 벤치마크 비교표 — 국가 / 제도·정책명 / 주요내용 / 벤치마킹 요소.
+
+    SDMI 제안서 p.52-53 form.
+    """
+    rows = rows or [BenchmarkRow(_MISSING, _MISSING, _MISSING, _MISSING)]
+    header = ["국가", "제도·정책명", "주요내용", "벤치마킹 요소"]
+    body = [[r.country, r.system_name, r.summary, r.benchmark_point] for r in rows]
+    return _md_table(header, body)

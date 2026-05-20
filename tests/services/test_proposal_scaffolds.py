@@ -60,3 +60,19 @@ def test_render_phase_roadmap_table_parses_as_table_block():
 def test_render_phase_roadmap_empty_phases_degrades():
     out = ps.render_phase_roadmap("비전", [])
     assert "[확인 필요]" in out
+
+
+def test_render_benchmark_table_has_four_columns():
+    rows = [
+        ps.BenchmarkRow("독일", "산업부문 자발적협약", "원단위 목표", "보정 방법론"),
+        ps.BenchmarkRow("영국", "기후변화협약(CCA)", "2년 단위 목표", "패널티 구조"),
+    ]
+    out = ps.render_benchmark_table(rows)
+    for col in ("국가", "제도·정책명", "주요내용", "벤치마킹 요소"):
+        assert col in out
+    assert "독일" in out and "기후변화협약(CCA)" in out
+
+
+def test_render_benchmark_table_empty_degrades():
+    out = ps.render_benchmark_table([])
+    assert "[확인 필요]" in out
