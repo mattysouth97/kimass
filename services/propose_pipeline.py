@@ -411,11 +411,13 @@ def _generate_outline(rfp: dict, parsed: dict) -> str:
         f"- {s}" for s in rfp.get("required_sections", _CANONICAL_SECTIONS)
     )
     deck_summary = _text_from_doc(parsed.get("deck", {}))[:500]
+    proposal_class = rfp.get("proposal_class") or "연구용역"
 
     prompt = (
         prompt_template
         .replace("{required_sections}", sections_text)
         .replace("{deck_summary}", deck_summary)
+        .replace("{proposal_class}", proposal_class)
     )
 
     client = _get_client()

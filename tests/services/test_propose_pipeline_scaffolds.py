@@ -71,3 +71,41 @@ def test_outline_prompt_declares_subsections_and_scaffold_types():
     for name in ("trinity", "phase_roadmap", "benchmark_table",
                  "swot_pest", "contribution_formula"):
         assert name in txt
+
+
+# --- Task 9 ----------------------------------------------------------------
+
+
+def test_generate_outline_substitutes_proposal_class(monkeypatch):
+    from services import propose_pipeline as pp
+
+    sink: dict = {}
+    monkeypatch.setattr(pp, "_get_client", lambda: _FakeClient(sink))
+    monkeypatch.setattr(
+        pp,
+        "_read_reference_prompt",
+        lambda name: "분류={proposal_class}\n섹션={required_sections}\n덱={deck_summary}",
+    )
+
+    rfp = {
+        "required_sections": ["사업 이해도", "수행 방법론", "추진 일정"],
+        "proposal_class": "제도개선",
+    }
+    pp._generate_outline(rfp, {"deck": {}})
+
+    assert "제도개선" in sink["prompt"]
+    assert "{proposal_class}" not in sink["prompt"]
+
+
+def test_generate_outline_defaults_class_when_absent(monkeypatch):
+    from services import propose_pipeline as pp
+
+    sink: dict = {}
+    monkeypatch.setattr(pp, "_get_client", lambda: _FakeClient(sink))
+    monkeypatch.setattr(
+        pp, "_read_reference_prompt", lambda name: "분류={proposal_class}"
+    )
+
+    pp._generate_outline({"required_sections": ["a", "b", "c"]}, {"deck": {}})
+
+    assert "연구용역" in sink["prompt"]
