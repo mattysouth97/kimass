@@ -1,0 +1,55 @@
+"""Workstream D — analytical scaffold renderers for Ch03 (용역추진전략).
+
+A Gold-Standard Korean public-RFP body is not free prose — it repeats a small
+set of rigid analytical scaffolds: the 과업목표/주요내용/추진방법 trinity,
+Phase I/II/III roadmaps, SWOT+PEST grids, 해외 벤치마크 comparison tables, and
+정량 기여도 산식 boxes.
+
+Each renderer here is a pure function (structured data → Markdown). The emitted
+Markdown uses only `-` bullets and `| ... |` tables, both of which already
+survive ``proposal_document.to_korean_hierarchy`` — so the DOCX/PDF/HWPX
+writers need no change. The pipeline injects ``all_scaffold_examples()`` into
+the draft prompt so the drafting LLM emits Ch03 body Markdown in these shapes.
+
+See docs/superpowers/specs/2026-05-20-refined-proposal-generation-design.md.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+_MISSING = "[확인 필요]"
+
+
+# Mirrors proposal_data._md_table — duplicated (4 lines) to keep this module
+# free of cross-module private imports.
+def _md_table(header: list[str], rows: list[list[str]]) -> str:
+    head = "| " + " | ".join(header) + " |"
+    sep = "|" + "|".join(["---"] * len(header)) + "|"
+    body = "\n".join("| " + " | ".join(str(c) for c in row) + " |" for row in rows)
+    return "\n".join([head, sep, body]) if body else "\n".join([head, sep])
+
+
+# No caller yet — used by render_phase_roadmap / render_swot_pest in Tasks 2 and 4.
+def _joined(items: list[str]) -> str:
+    return " / ".join(items) if items else _MISSING
+
+
+# ---------------------------------------------------------------------------
+# Scaffold 1 — 과업목표 / 주요내용 / 추진방법 trinity
+# ---------------------------------------------------------------------------
+
+
+def render_trinity(goal: str, content: list[str], method: list[str]) -> str:
+    """The canonical Ch03 sub-task scaffold.
+
+    Emits a 3-part bullet block: label lines are level-1 bullets (the ■ marker
+    in the writers); detail lines nest one level.
+    """
+    lines: list[str] = ["- 과업목표", f"  - {goal or _MISSING}", "- 주요내용"]
+    for item in content or [_MISSING]:
+        lines.append(f"  - {item}")
+    lines.append("- 추진방법")
+    for item in method or [_MISSING]:
+        lines.append(f"  - {item}")
+    return "\n".join(lines)
