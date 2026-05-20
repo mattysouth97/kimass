@@ -50,7 +50,7 @@ from services.run_context import RunContext
 
 _INTAKE_BASE: dict = {
     "rfp_path": "",  # no real file → parsers no-op
-    "company_deck_path": "",
+    "company_deck_path": "deck.pptx",  # dummy: _parsers_parallel is stubbed so this is never opened — non-empty only to satisfy compose_hwp_draft's Step-1 intake check
     "pricing": "350,000,000원",
     "team": "PM 1명, 개발자 3명, 디자이너 1명",
     "differentiators": "AI 기반 실시간 분석",
