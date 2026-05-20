@@ -32,6 +32,7 @@ from services import pdf_writer
 from services import proposal_data
 from services import proposal_document
 from services import proposal_finalize
+from services import proposal_scaffolds
 from services.run_context import RunContext
 
 _log = logging.getLogger("kimbiseo.propose_pipeline")
@@ -460,6 +461,7 @@ def _expand_draft(outline: str, parsed: dict) -> str:
         .replace("{outline}", outline)
         .replace("{references}", references_text)
         .replace("{tender_text}", tender_text)
+        .replace("{scaffold_examples}", proposal_scaffolds.all_scaffold_examples())
     )
 
     client = _get_client()

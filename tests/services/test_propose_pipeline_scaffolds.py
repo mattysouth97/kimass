@@ -123,3 +123,24 @@ def test_draft_prompt_carries_scaffold_examples_slot_and_vocabulary():
     # existing slots must survive the rewrite
     for slot in ("{outline}", "{references}", "{tender_text}"):
         assert slot in txt
+
+
+# --- Task 11 ---------------------------------------------------------------
+
+
+def test_expand_draft_injects_scaffold_examples(monkeypatch):
+    from services import propose_pipeline as pp
+
+    sink: dict = {}
+    monkeypatch.setattr(pp, "_get_client", lambda: _FakeClient(sink))
+    monkeypatch.setattr(
+        pp,
+        "_read_reference_prompt",
+        lambda name: "개요={outline}\n예시={scaffold_examples}",
+    )
+
+    pp._expand_draft("## 개요\n", {})
+
+    assert "{scaffold_examples}" not in sink["prompt"]
+    # render_trinity's canonical example contributes the 과업목표 label
+    assert "과업목표" in sink["prompt"]
