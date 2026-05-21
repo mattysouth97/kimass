@@ -169,7 +169,6 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 | `DATA_GO_KR_API_KEY` | optional | 조달청 g2b API |
 | `EXA_API_KEY` | optional | `web_search` fallback when Anthropic native search fails |
 
-
 ## Bot restart matters (still mostly true)
 
 The default in-memory `STORE` is volatile across process restarts. When `KIMBISEO_THREAD_STATE_DB_PATH` is set, conversation history + cached files survive restarts.
