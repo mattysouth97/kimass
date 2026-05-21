@@ -72,3 +72,20 @@ def test_active_capabilities_drops_none():
     from config import Config
     caps = registry.active_capabilities(Config())
     assert all(c is not None for c in caps)
+
+
+def test_validate_registry_raises_on_duplicate_tool_name():
+    caps = [
+        _cap("a", tools=[{"name": "dup"}], handlers={"dup": lambda inp: None}),
+        _cap("b", tools=[{"name": "dup"}], handlers={"dup": lambda inp: None}),
+    ]
+    with pytest.raises(RuntimeError, match="dup"):
+        registry.validate_registry(caps)
+
+
+def test_build_system_prompt_raises_on_unknown_frame_key(monkeypatch):
+    monkeypatch.setattr(
+        registry, "_SECTION_LAYOUT", ("HEADER", "NONEXISTENT_FRAME", "FOOTER"),
+    )
+    with pytest.raises(RuntimeError, match="NONEXISTENT_FRAME"):
+        registry.build_system_prompt([])

@@ -11,7 +11,7 @@ from typing import Callable
 
 from config import Config
 from prompts.capabilities import frame
-from prompts.capabilities.base import Capability
+from prompts.capabilities.base import ASK_USER_TOOL, Capability
 from services.run_budget import RunBudget
 from services.run_context import RunContext
 
@@ -50,7 +50,12 @@ def build_system_prompt(caps: list[Capability]) -> str:
     parts: list[str] = []
     for key in _SECTION_LAYOUT:
         if key.isupper():
-            parts.append(getattr(frame, key))
+            section = getattr(frame, key, None)
+            if section is None:
+                raise RuntimeError(
+                    f"_SECTION_LAYOUT references frame.{key} which does not exist"
+                )
+            parts.append(section)
         else:
             section = by_name.get(key, "")
             if section:
@@ -77,7 +82,12 @@ def validate_registry(caps: list[Capability]) -> None:
     ask_user_question is exempt — the agent loop short-circuits it before
     dispatch, so it intentionally has no handler.
     """
-    from prompts.capabilities.base import ASK_USER_TOOL
+    tool_names = [t["name"] for cap in caps for t in cap.tools]
+    duplicates = sorted({n for n in tool_names if tool_names.count(n) > 1})
+    if duplicates:
+        raise RuntimeError(
+            f"multiple capabilities declare the same tool name(s): {duplicates}"
+        )
 
     probe_ctx = RunContext(thread_ts="_validate_", channel_id=None,
                            slack_client=None, budget=RunBudget())
