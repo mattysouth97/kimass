@@ -83,7 +83,7 @@ fly secrets set `
 **Skipped on purpose:**
 - `FIGMA_MCP_TOKEN` — current value fails MCP auth; defer until OAuth token works
 - `FIGMA_ACCESS_TOKEN` — optional REST-read; add later if anyone uses `figma_get_file` from Slack
-- `EXA_API_KEY`, `MANUS_*`, `KIMBISEO_DRAFTS_PARENT_PAGE_ID`, `KIMBISEO_ENABLE_NOTION_KB_BACKUP` — empty/unused
+- `EXA_API_KEY`, `KIMBISEO_DRAFTS_PARENT_PAGE_ID`, `KIMBISEO_ENABLE_NOTION_KB_BACKUP` — empty/unused
 - `KIMBISEO_ENABLE_CC_DELEGATE` — already set to `0` in `fly.toml`; `claude` CLI isn't in the container anyway
 
 Verify with `fly secrets list` (shows names + digests, never values).
