@@ -3,6 +3,8 @@
 System prompt — byte-identical (order pinned by registry._SECTION_LAYOUT).
 Tool list — name->schema dict equality (legacy tool ORDER is behavior-neutral;
 see the plan's Scope notes).
+
+NOTE: These tests and the golden fixtures in tests/fixtures/legacy/ may be deleted if the frozen goldens ever block an intentional prompt or tool change.
 """
 from __future__ import annotations
 
