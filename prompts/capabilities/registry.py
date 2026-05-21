@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Callable
 
 from config import Config
-from prompts.capabilities import frame
+from prompts.capabilities import core, frame
 from prompts.capabilities.base import ASK_USER_TOOL, Capability
 from services.run_budget import RunBudget
 from services.run_context import RunContext
@@ -31,7 +31,9 @@ _SECTION_LAYOUT: tuple[str, ...] = (
 )
 
 # Ordered capability entry points. Wired incrementally across Tasks 6-11.
-ALL_CAPABILITIES: list[Callable[[Config], Capability | None]] = []
+ALL_CAPABILITIES: list[Callable[[Config], Capability | None]] = [
+    core.get_capability,
+]
 
 
 def active_capabilities(config: Config) -> list[Capability]:
