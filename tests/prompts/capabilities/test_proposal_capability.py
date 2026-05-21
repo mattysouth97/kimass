@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from config import Config
 from prompts.capabilities import proposal as proposal_cap
 from services.run_budget import RunBudget
@@ -42,11 +44,17 @@ def test_proposal_declares_five_rfp_tools_with_legacy_schemas():
 def test_proposal_dispatch_wires_uploads_with_channel():
     cap = proposal_cap.get_capability(Config(proposal_mode="autonomous"))
     ctx = RunContext(thread_ts="t", channel_id="C1", slack_client=object(), budget=RunBudget())
-    assert {t["name"] for t in cap.tools} <= set(cap.dispatch_factory(ctx))
+    dispatch = cap.dispatch_factory(ctx)
+    assert {t["name"] for t in cap.tools} <= set(dispatch)
+    # With a channel, the upload handlers must be the REAL lambdas, not
+    # _raising_stubs. The real lambda reads inp["pdf_path"] → KeyError on an
+    # empty dict; a stub would raise RuntimeError. This distinguishes them
+    # without hitting Slack.
+    with pytest.raises(KeyError):
+        dispatch["upload_pdf_to_thread"]({})
 
 
 def test_proposal_dispatch_stubs_uploads_without_channel():
-    import pytest
     cap = proposal_cap.get_capability(Config(proposal_mode="autonomous"))
     ctx = RunContext(thread_ts="t", channel_id=None, slack_client=None, budget=RunBudget())
     dispatch = cap.dispatch_factory(ctx)
