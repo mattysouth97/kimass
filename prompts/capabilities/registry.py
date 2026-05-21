@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Callable
 
 from config import Config
-from prompts.capabilities import core, frame, g2b, notion
+from prompts.capabilities import core, frame, g2b, notion, research
 from prompts.capabilities.base import ASK_USER_TOOL, Capability
 from services.run_budget import RunBudget
 from services.run_context import RunContext
@@ -35,6 +35,7 @@ ALL_CAPABILITIES: list[Callable[[Config], Capability | None]] = [
     core.get_capability,
     notion.get_capability,
     g2b.get_capability,
+    research.get_capability,
 ]
 
 
