@@ -28,11 +28,8 @@ from dotenv import load_dotenv
 # with api_key=None and fail on first call with a confusing SDK error.
 load_dotenv()
 
-# Fail fast at startup instead of mid-conversation if any required env var is missing.
-_required = ["SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "ANTHROPIC_API_KEY", "NOTION_API_KEY"]
-_missing = [k for k in _required if not os.environ.get(k)]
-if _missing:
-    raise SystemExit(f"Missing required env vars in .env: {', '.join(_missing)}")
+# Validates the 4 required secrets at import (fail-fast); see config.py.
+from config import CONFIG  # noqa: F401
 
 from slack_bolt import App
 from slack_bolt.adapter.socket_mode import SocketModeHandler

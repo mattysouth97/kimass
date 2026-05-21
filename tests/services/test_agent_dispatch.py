@@ -1,11 +1,15 @@
 """Tests for services.agent._execute_tool — dispatching tool_use blocks
 to the right services.notion function."""
 
+import os
 from unittest.mock import patch, MagicMock
 
 import pytest
 
-from services.agent import _execute_tool, _build_dispatch
+from services.agent import _execute_tool
+from config import Config
+from prompts.capabilities import registry
+from prompts.capabilities.proposal import _intake_cache_path
 from services.run_budget import RunBudget
 from services.run_context import RunContext
 
@@ -19,6 +23,24 @@ def _tool_use(name: str, input_: dict, id_: str = "tu_1"):
     return block
 
 
+def _fresh_caps():
+    """Build capabilities from the *current* environment (not the frozen import-time snapshot).
+
+    Tests that monkeypatch env vars before calling _build_dispatch need a fresh
+    capability set; using the module-level _CAPS would ignore the patched env.
+
+    We construct Config directly from env vars rather than calling Config.load(),
+    which validates secrets absent in the test environment and always falls back
+    to proposal_mode="off", silently ignoring any mode env vars tests have set.
+    """
+    _rfp_auto = os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1"
+    _rfp_wr = os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1"
+    _kms = os.environ.get("KIMBISEO_KMS_PRIMARY") == "1"
+    _mode = "autonomous" if _rfp_auto else ("interactive" if _rfp_wr else "off")
+    config = Config(proposal_mode=_mode, kms_primary=_kms)
+    return registry.active_capabilities(config)
+
+
 def _make_dispatch(**overrides):
     """Build a minimal dispatch dict for pure-tool tests."""
     ctx = RunContext(
@@ -27,12 +49,17 @@ def _make_dispatch(**overrides):
         slack_client=None,
         budget=RunBudget(),
     )
-    d = _build_dispatch(ctx)
+    d = registry.build_dispatch(_fresh_caps(), ctx)
     d.update(overrides)
     return d
 
 
-@patch("services.agent.notion")
+# Convenience alias so tests that reference _build_dispatch directly still work.
+def _build_dispatch(ctx):
+    return registry.build_dispatch(_fresh_caps(), ctx)
+
+
+@patch("prompts.capabilities.notion.notion")
 def test_dispatch_search(mock_notion):
     mock_notion.search.return_value = [{"id": "x", "title": "T", "url": "u", "last_edited_time": ""}]
     dispatch = _make_dispatch()
@@ -45,7 +72,7 @@ def test_dispatch_search(mock_notion):
     assert "T" in result["content"]
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 def test_dispatch_read(mock_notion):
     mock_notion.read_page.return_value = {"title": "T", "url": "u", "markdown": "body"}
     dispatch = _make_dispatch()
@@ -56,7 +83,7 @@ def test_dispatch_read(mock_notion):
     assert "body" in result["content"]
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 def test_dispatch_create(mock_notion):
     mock_notion.create_page.return_value = {"id": "new", "url": "https://..."}
     dispatch = _make_dispatch()
@@ -72,7 +99,7 @@ def test_dispatch_create(mock_notion):
     assert "new" in result["content"]
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 def test_dispatch_append(mock_notion):
     mock_notion.append_blocks.return_value = {"appended_block_count": 3}
     dispatch = _make_dispatch()
@@ -86,7 +113,7 @@ def test_dispatch_append(mock_notion):
     assert "3" in result["content"]
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 def test_dispatch_unknown_tool_returns_error(mock_notion):
     dispatch = _make_dispatch()
     result = _execute_tool(_tool_use("notion_delete_page", {}), dispatch)
@@ -96,7 +123,7 @@ def test_dispatch_unknown_tool_returns_error(mock_notion):
     assert "unknown tool" in result["content"].lower()
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 def test_dispatch_tool_exception_returns_error_result(mock_notion):
     mock_notion.search.side_effect = RuntimeError("API down")
     dispatch = _make_dispatch()
@@ -157,7 +184,7 @@ def test_sanitize_tool_error_preserves_plain_message():
 
 def test_dispatch_tool_error_sanitized_in_response():
     """_execute_tool must use _sanitize_tool_error, not bare str(e)."""
-    from services.agent import _execute_tool, _build_dispatch
+    from services.agent import _execute_tool
     from services.run_budget import RunBudget
 
     ctx = RunContext(thread_ts="T1", channel_id=None, slack_client=None, budget=RunBudget())
@@ -253,7 +280,7 @@ def test_run_passes_tools_to_anthropic(monkeypatch):
     assert "notion_search" in tool_names
 
 
-@patch("services.agent.web_fetch")
+@patch("prompts.capabilities.research.web_fetch")
 def test_dispatch_web_fetch(mock_web_fetch):
     mock_web_fetch.fetch.return_value = {
         "url": "https://example.com",
@@ -325,7 +352,6 @@ class TestRfpIntakeCacheDispatch:
 
         # Full result IS cached to the temp file for compose_hwpx_draft.
         import json as _json
-        from services.agent import _intake_cache_path
         cache = _intake_cache_path("T_cache_test")
         assert cache.exists()
         assert _json.loads(cache.read_text(encoding="utf-8"))["full_text"] == huge_body
@@ -335,7 +361,6 @@ class TestRfpIntakeCacheDispatch:
         monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
 
         import json as _json
-        from services.agent import _intake_cache_path
         full_intake = {"full_text": "전체 RFP 본문", "sections": [1, 2, 3], "detected_fields": {}}
         _intake_cache_path("T_cache_test").write_text(
             _json.dumps(full_intake, ensure_ascii=False), encoding="utf-8"
@@ -394,7 +419,7 @@ def test_dispatch_includes_deep_research_and_kms_tools(monkeypatch):
     monkeypatch.setenv("KIMBISEO_KMS_DB_ID", "doc-db")
 
     ctx = _make_ctx()
-    dispatch = agent._build_dispatch(ctx)
+    dispatch = _build_dispatch(ctx)
 
     assert "deep_research" in dispatch
     assert "kms_record_slack_thread" in dispatch
@@ -423,7 +448,7 @@ def test_deep_research_dispatch_auto_injects_ctx_and_progress(monkeypatch):
 
     slack_client = MagicMock()
     ctx = _make_ctx(slack_client=slack_client)
-    dispatch = agent._build_dispatch(ctx)
+    dispatch = _build_dispatch(ctx)
     result = dispatch["deep_research"]({"query": "x"})
 
     # Claude only sees the result; ctx and progress_callback are injected by the dispatch
@@ -449,7 +474,7 @@ def test_deep_research_dispatch_defaults_tier_to_deep(monkeypatch):
     )
 
     ctx = _make_ctx()
-    dispatch = agent._build_dispatch(ctx)
+    dispatch = _build_dispatch(ctx)
     dispatch["deep_research"]({"query": "x"})
     assert captured["tier"] == "deep"
 
@@ -460,7 +485,7 @@ def test_kms_query_dispatch_passes_filter_text(monkeypatch):
 
     monkeypatch.setattr(notion_kb, "kms_query", lambda *a, **kw: ["q-result"])
     ctx = _make_ctx()
-    dispatch = agent._build_dispatch(ctx)
+    dispatch = _build_dispatch(ctx)
     result = dispatch["kms_query"]({"filter_text": "BEMS", "limit": 3})
     assert result == ["q-result"]
 
@@ -477,7 +502,7 @@ def test_kms_record_slack_thread_dispatch_auto_injects_triggered_by(monkeypatch)
     monkeypatch.setattr(notion_kb, "kms_record_slack_thread", fake_record)
 
     ctx = _make_ctx(user_id="U-triggered-by")
-    dispatch = agent._build_dispatch(ctx)
+    dispatch = _build_dispatch(ctx)
     dispatch["kms_record_slack_thread"]({
         "name": "[Slack] Test",
         "original_link": "https://slack.com/x",

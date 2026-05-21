@@ -572,6 +572,7 @@ git commit -m "feat(capabilities): add frame.py with always-on prompt sections"
 ## Task 5: `registry.py` — composers over an empty registry
 
 **Files:**
+- Modify: `prompts/capabilities/base.py` (add the `ASK_USER_TOOL` constant)
 - Create: `prompts/capabilities/registry.py`
 - Test: `tests/prompts/capabilities/test_registry.py`
 
@@ -646,7 +647,7 @@ def test_validate_registry_raises_on_tool_without_handler():
 
 
 def test_validate_registry_exempts_ask_user_tool():
-    from prompts.capabilities.core import ASK_USER_TOOL
+    from prompts.capabilities.base import ASK_USER_TOOL
     caps = [_cap("core", tools=[{"name": ASK_USER_TOOL}], handlers={})]
     registry.validate_registry(caps)  # must not raise
 
@@ -659,14 +660,25 @@ def test_active_capabilities_drops_none():
     assert all(c is not None for c in caps)
 ```
 
-Note: `test_active_capabilities_drops_none` and `test_validate_registry_exempts_ask_user_tool` reference `core` — they pass only after Task 6 wires `core` into `ALL_CAPABILITIES`. Mark them `@pytest.mark.xfail(reason="core wired in Task 6", strict=False)` in this task; remove the xfail in Task 6.
+Note: all 7 tests pass in this task — no `xfail` marks are needed. `ASK_USER_TOOL` lives in `base.py` (added in Step 3a below), so `validate_registry` and its tests have zero dependency on `core`. `test_active_capabilities_drops_none` passes because `active_capabilities` over the empty `ALL_CAPABILITIES` returns `[]` and `all(... for c in [])` is vacuously true.
 
 - [ ] **Step 2: Run test to verify it fails**
 
 Run: `.venv/Scripts/python.exe -m pytest tests/prompts/capabilities/test_registry.py -v`
 Expected: FAIL — `ModuleNotFoundError: prompts.capabilities.registry`.
 
-- [ ] **Step 3: Write `registry.py`**
+- [ ] **Step 3a: Add `ASK_USER_TOOL` to `base.py`**
+
+`validate_registry` must exempt the short-circuited `ask_user_question` tool from the every-tool-needs-a-handler check. Its name constant lives in `base.py` — the no-cycle shared-primitives module — so both `registry.py` and the later `core.py` can import it without a circular import. Add to `prompts/capabilities/base.py`, after the imports and before the `Capability` dataclass:
+
+```python
+# The one tool the agent loop short-circuits (pauses to ask the user) instead
+# of dispatching. registry.validate_registry exempts it from the
+# every-tool-needs-a-handler check; core.py re-exports it.
+ASK_USER_TOOL = "ask_user_question"
+```
+
+- [ ] **Step 3b: Write `registry.py`**
 
 Create `prompts/capabilities/registry.py`:
 
@@ -750,7 +762,7 @@ def validate_registry(caps: list[Capability]) -> None:
     ask_user_question is exempt — the agent loop short-circuits it before
     dispatch, so it intentionally has no handler.
     """
-    from prompts.capabilities.core import ASK_USER_TOOL
+    from prompts.capabilities.base import ASK_USER_TOOL
 
     probe_ctx = RunContext(thread_ts="_validate_", channel_id=None,
                            slack_client=None, budget=RunBudget())
@@ -766,7 +778,7 @@ def validate_registry(caps: list[Capability]) -> None:
 - [ ] **Step 4: Run test to verify it passes**
 
 Run: `.venv/Scripts/python.exe -m pytest tests/prompts/capabilities/test_registry.py -v`
-Expected: PASS — 5 pass, 2 xfail.
+Expected: PASS (7 tests).
 
 - [ ] **Step 5: Commit**
 
@@ -783,7 +795,6 @@ git commit -m "feat(capabilities): add registry composers over an empty registry
 - Create: `prompts/capabilities/core.py`
 - Test: `tests/prompts/capabilities/test_core.py`
 - Modify: `prompts/capabilities/registry.py` (append `core` to `ALL_CAPABILITIES`)
-- Modify: `tests/prompts/capabilities/test_registry.py` (remove the 2 xfail marks)
 
 - [ ] **Step 1: Write the failing test**
 
@@ -837,10 +848,11 @@ contributes no prompt section of its own.
 from __future__ import annotations
 
 from config import Config
-from prompts.capabilities.base import Capability
+from prompts.capabilities.base import ASK_USER_TOOL, Capability
 from services.run_context import RunContext
 
-ASK_USER_TOOL = "ask_user_question"
+# ASK_USER_TOOL is re-exported from base (its single source of truth) so that
+# `core.ASK_USER_TOOL` resolves for callers such as agent.py.
 
 _ASK_USER_QUESTION_TOOL = {
     "name": "ask_user_question",
@@ -873,16 +885,12 @@ ALL_CAPABILITIES: list[Callable[[Config], Capability | None]] = [
 ]
 ```
 
-- [ ] **Step 5: Remove the xfail marks**
-
-In `tests/prompts/capabilities/test_registry.py`, delete the `@pytest.mark.xfail(...)` decorators from `test_validate_registry_exempts_ask_user_tool` and `test_active_capabilities_drops_none`.
-
-- [ ] **Step 6: Run tests to verify they pass**
+- [ ] **Step 5: Run tests to verify they pass**
 
 Run: `.venv/Scripts/python.exe -m pytest tests/prompts/capabilities/test_core.py tests/prompts/capabilities/test_registry.py -v`
-Expected: PASS (all — 2 core + 7 registry).
+Expected: PASS (all — 2 core + 9 registry).
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add prompts/capabilities/core.py prompts/capabilities/registry.py tests/prompts/capabilities/test_core.py tests/prompts/capabilities/test_registry.py
