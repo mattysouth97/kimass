@@ -49,3 +49,11 @@ def test_load_fails_fast_on_missing_secret(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     with pytest.raises(SystemExit, match="NOTION_API_KEY|SLACK_BOT_TOKEN"):
         Config.load()
+
+
+def test_load_rejects_invalid_proposal_mode(monkeypatch):
+    for k in ("SLACK_BOT_TOKEN", "SLACK_APP_TOKEN", "ANTHROPIC_API_KEY", "NOTION_API_KEY"):
+        monkeypatch.setenv(k, "x")
+    monkeypatch.setenv("KIMBISEO_PROPOSAL_MODE", "batch")
+    with pytest.raises(ValueError, match="KIMBISEO_PROPOSAL_MODE"):
+        Config.load()

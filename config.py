@@ -89,7 +89,7 @@ def _resolve_proposal_mode() -> str:
 # tests construct Config() directly; only the live app needs CONFIG.
 try:
     CONFIG = Config.load()
-except SystemExit:
+except (SystemExit, ValueError):
     if "pytest" in sys.modules:
         CONFIG = Config()
     else:
