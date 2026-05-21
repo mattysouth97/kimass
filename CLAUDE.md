@@ -153,7 +153,7 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 |---|---|---|
 | `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` / `ANTHROPIC_API_KEY` / `NOTION_API_KEY` | always | App.py fail-fasts at startup if any is missing |
 | `KIMBISEO_PROPOSAL_MODE` | optional, default `"off"` | `"off"` / `"autonomous"` / `"interactive"` — selects active capability set; legacy `KIMBISEO_ENABLE_RFP_MODE=1` / `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` still accepted as fallback (mapped by `config.py`) |
-| `KIMBISEO_COMPANY_DECK_PATH` | required in RFP_MODE | Absolute path to TheKIE PPTX/PDF deck |
+| `KIMBISEO_COMPANY_DECK_PATH` | required when KIMBISEO_PROPOSAL_MODE=autonomous | Absolute path to TheKIE PPTX/PDF deck |
 | `KIMBISEO_OUTPUT_EXTENSION` | optional, default `.hwp` | Slack upload extension on the compose output |
 | `KIMBISEO_THREAD_STATE_DB_PATH` | optional | Set on Fly → durable SQLite STORE; unset → in-memory |
 | `KIMBISEO_ENABLE_NOTION_KB_BACKUP=1` | optional, default off | After every draft, write a backup page to `KIMBISEO_DRAFTS_PARENT_PAGE_ID` |

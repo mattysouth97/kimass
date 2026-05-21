@@ -1,6 +1,7 @@
 """Guards that the legacy golden fixtures exist and are non-empty.
 
-If this fails, re-run scripts/capture_legacy_golden.py (see its docstring).
+The golden fixtures under tests/fixtures/legacy/ are permanent committed
+baselines. If one is missing or empty, restore it from git history.
 """
 from __future__ import annotations
 
