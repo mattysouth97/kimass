@@ -17,6 +17,11 @@ from typing import Callable
 
 from services.run_context import RunContext
 
+# The one tool the agent loop short-circuits (pauses to ask the user) instead
+# of dispatching. registry.validate_registry exempts it from the
+# every-tool-needs-a-handler check; core.py re-exports it.
+ASK_USER_TOOL = "ask_user_question"
+
 
 @dataclass(frozen=True)
 class Capability:
