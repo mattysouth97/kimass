@@ -28,16 +28,18 @@ def test_slack_history_module_deleted():
 
 
 def test_cut_tools_not_in_inventory():
-    import prompts.tools as tools
-    importlib.reload(tools)
-    tool_names = {t["name"] for t in tools.NOTION_TOOLS}
+    from config import Config
+    from prompts.capabilities import registry
+    tools = registry.build_tools(registry.active_capabilities(Config()))
+    tool_names = {t["name"] for t in tools}
     assert "delegate_to_manus" not in tool_names
     assert "delegate_to_claude_code" not in tool_names
     assert "slack_search_history" not in tool_names
 
 
 def test_notion_archive_not_in_inventory():
-    import prompts.tools as tools
-    importlib.reload(tools)
-    tool_names = {t["name"] for t in tools.NOTION_TOOLS}
+    from config import Config
+    from prompts.capabilities import registry
+    tools = registry.build_tools(registry.active_capabilities(Config()))
+    tool_names = {t["name"] for t in tools}
     assert "notion_archive_page" not in tool_names

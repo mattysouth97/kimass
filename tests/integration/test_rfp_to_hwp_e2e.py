@@ -158,7 +158,7 @@ class TestFullPipelineTextRfp:
         # --- environment setup ---
         _deck_path, refs_dir = _setup_rfp_env(monkeypatch, tmp_path)
 
-        # Patch propose_pipeline constants and agent NOTION_TOOLS without reloading.
+        # Patch propose_pipeline constants and agent _CAPS/_TOOLS without reloading.
         # Reloading would replace ProposePipelineNeedsInputError with a new class identity,
         # breaking pytest.raises(...) in other test modules that captured the original class.
         import services.agent as agent_mod

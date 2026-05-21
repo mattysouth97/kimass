@@ -243,16 +243,20 @@ def test_research_with_empty_args_posts_error():
 def test_research_trigger_string_appears_verbatim_in_system_prompt():
     """Drift guard: the literal '/김비서 research' string is hardcoded in
     two places — listeners/slash_commands.py (the user_text the handler
-    constructs) and prompts/system_kr.py (the trigger phrase that routes
-    the agent to tier='deep'). If either drifts, the slash command
-    silently degrades to tier='normal' with no other test failure.
+    constructs) and the research capability prompt section (the trigger
+    phrase that routes the agent to tier='deep'). If either drifts, the
+    slash command silently degrades to tier='normal' with no other test
+    failure.
 
     This test fails fast if the trigger string disappears from the system
     prompt — surfacing the drift before it ships.
     """
-    from prompts.system_kr import SYSTEM_PROMPT_KR
-    assert "/김비서 research" in SYSTEM_PROMPT_KR, (
-        "The '/김비서 research' trigger string was removed from prompts/system_kr.py. "
+    from config import Config
+    from prompts.capabilities import registry
+    prompt = registry.build_system_prompt(registry.active_capabilities(Config()))
+    assert "/김비서 research" in prompt, (
+        "The '/김비서 research' trigger string was removed from the research "
+        "capability prompt section (prompts/capabilities/research.py). "
         "listeners/slash_commands.py::_handle_research relies on it for tier='deep' "
         "routing. Restore it or update both sides together."
     )
