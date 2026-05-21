@@ -183,26 +183,25 @@ def test_run_context_is_frozen():
         ctx.channel_id = "C2"  # type: ignore[misc]
 
 
-def test_select_model_defaults_to_sonnet(monkeypatch):
-    """Without the writer-mode flag, _select_model returns the Sonnet default."""
+def test_select_model_defaults_to_sonnet():
+    """proposal_mode='off' returns the Sonnet default."""
+    from config import Config
     from services.agent import _select_model, MODEL
-    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
-    assert _select_model() == MODEL == "claude-sonnet-4-5"
+    assert _select_model(Config(proposal_mode="off")) == MODEL == "claude-sonnet-4-5"
 
 
-def test_select_model_uses_opus_in_writer_mode(monkeypatch):
-    """With KIMBISEO_ENABLE_RFP_WRITER_MODE=1, _select_model returns Opus 4.7."""
+def test_select_model_uses_opus_in_writer_mode():
+    """proposal_mode='interactive' returns Opus 4.7."""
+    from config import Config
     from services.agent import _select_model, MODEL_RFP_WRITER
-    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", "1")
-    assert _select_model() == MODEL_RFP_WRITER == "claude-opus-4-7"
+    assert _select_model(Config(proposal_mode="interactive")) == MODEL_RFP_WRITER == "claude-opus-4-7"
 
 
-def test_select_model_autonomous_rfp_mode_still_sonnet(monkeypatch):
-    """Autonomous RFP mode keeps Sonnet — only Writer mode upgrades to Opus."""
+def test_select_model_autonomous_rfp_mode_still_sonnet():
+    """proposal_mode='autonomous' keeps Sonnet — only interactive mode upgrades to Opus."""
+    from config import Config
     from services.agent import _select_model, MODEL
-    monkeypatch.delenv("KIMBISEO_ENABLE_RFP_WRITER_MODE", raising=False)
-    monkeypatch.setenv("KIMBISEO_ENABLE_RFP_MODE", "1")
-    assert _select_model() == MODEL == "claude-sonnet-4-5"
+    assert _select_model(Config(proposal_mode="autonomous")) == MODEL == "claude-sonnet-4-5"
 
 
 def test_run_uses_planning_profile_for_planning_intent(monkeypatch):

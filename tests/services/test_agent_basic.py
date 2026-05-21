@@ -3,8 +3,7 @@
 import pytest
 from unittest.mock import patch, MagicMock
 
-from prompts.tools import NOTION_TOOLS
-from services.agent import run
+from services.agent import run, _TOOLS
 from services.thread_state import STORE, InMemoryThreadStateStore
 
 
@@ -54,14 +53,14 @@ def test_run_calls_anthropic_with_system_prompt_and_tools(mock_client):
     assert "TheKIE" in kwargs["system"][0]["text"]
     assert kwargs["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert isinstance(kwargs["tools"], list)
-    # Same tools as NOTION_TOOLS in the same order; the last carries a
+    # Same tools as _TOOLS in the same order; the last carries a
     # cache_control breakpoint covering all tools before it.
-    assert len(kwargs["tools"]) == len(NOTION_TOOLS)
-    for sent, expected in zip(kwargs["tools"][:-1], NOTION_TOOLS[:-1]):
+    assert len(kwargs["tools"]) == len(_TOOLS)
+    for sent, expected in zip(kwargs["tools"][:-1], _TOOLS[:-1]):
         assert sent == expected
     last_sent = kwargs["tools"][-1]
     assert last_sent["cache_control"] == {"type": "ephemeral"}
-    assert {k: v for k, v in last_sent.items() if k != "cache_control"} == NOTION_TOOLS[-1]
+    assert {k: v for k, v in last_sent.items() if k != "cache_control"} == _TOOLS[-1]
     assert kwargs["messages"][-1] == {"role": "user", "content": "안녕"}
 
 

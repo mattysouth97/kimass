@@ -38,7 +38,7 @@ def _reset_store_between_tests():
     yield
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_loop_executes_one_tool_then_returns_text(mock_client, mock_notion):
     mock_notion.search.return_value = [{"id": "a", "title": "T", "url": "u", "last_edited_time": ""}]
@@ -54,7 +54,7 @@ def test_loop_executes_one_tool_then_returns_text(mock_client, mock_notion):
     mock_notion.search.assert_called_once_with(query="EMS")
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_loop_executes_two_tools_in_one_iteration(mock_client, mock_notion):
     mock_notion.search.return_value = []
@@ -77,7 +77,7 @@ def test_loop_executes_two_tools_in_one_iteration(mock_client, mock_notion):
     assert {r["tool_use_id"] for r in last_user_msg["content"]} == {"t1", "t2"}
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_loop_caps_at_max_iterations_and_drops_tools_on_final_call(mock_client, mock_notion):
     mock_notion.search.return_value = []
@@ -95,7 +95,7 @@ def test_loop_caps_at_max_iterations_and_drops_tools_on_final_call(mock_client, 
     assert "tools" not in final_kwargs
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_loop_short_circuits_on_ask_user_question(mock_client, mock_notion):
     mock_client.messages.create.side_effect = [
@@ -126,7 +126,7 @@ def test_loop_short_circuits_on_ask_user_question(mock_client, mock_notion):
     assert last_user_msg["content"][0]["type"] == "tool_result"
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_loop_ask_user_question_emits_placeholders_for_sibling_tools(mock_client, mock_notion):
     # If Claude (mistakenly) emits ask_user_question alongside other tool calls in
@@ -166,7 +166,7 @@ def test_loop_ask_user_question_emits_placeholders_for_sibling_tools(mock_client
 # ---------------------------------------------------------------------------
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_max_tokens_with_tool_use_does_not_poison_history(mock_client, mock_notion):
     """stop_reason='max_tokens' WITH a tool_use block must still execute + pair it."""
@@ -333,7 +333,7 @@ def test_trim_to_token_budget_drops_orphan_tool_result_at_front(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_iteration_cap_with_empty_final_response_explains_why(mock_client, mock_notion):
     """Exhausting MAX_ITERATIONS with no final text returns an explicit Korean
@@ -350,7 +350,7 @@ def test_iteration_cap_with_empty_final_response_explains_why(mock_client, mock_
     assert mock_client.messages.create.call_count == MAX_ITERATIONS
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_empty_response_without_cap_returns_retry_message(mock_client, mock_notion):
     """An empty final response that is NOT iteration-cap exhaustion returns a
@@ -366,7 +366,7 @@ def test_empty_response_without_cap_returns_retry_message(mock_client, mock_noti
     assert mock_client.messages.create.call_count == 1
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_normal_text_response_is_returned_verbatim(mock_client, mock_notion):
     """The terminal-state feedback must not interfere with a normal answer."""
@@ -377,7 +377,7 @@ def test_normal_text_response_is_returned_verbatim(mock_client, mock_notion):
     assert result == "정상 응답입니다."
 
 
-@patch("services.agent.notion")
+@patch("prompts.capabilities.notion.notion")
 @patch("services.agent._client")
 def test_poisoned_history_self_heals_on_next_run(mock_client, mock_notion):
     """An already-poisoned persisted history must not produce an invalid API call.

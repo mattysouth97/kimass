@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Callable
 from anthropic import Anthropic, BadRequestError
 
-from prompts.system_kr import SYSTEM_PROMPT_KR
-from prompts.tools import NOTION_TOOLS
+from config import CONFIG
+from prompts.capabilities import registry
+from prompts.capabilities.core import ASK_USER_TOOL
 from services import notion, g2b, web_search, web_fetch
 from services import figma as _figma_mod
 from services import projects as _projects_mod
@@ -73,20 +74,18 @@ _TOKEN_BUDGET = 150_000
 _CHARS_PER_TOKEN = 3  # crude: Korean ~2-3 chars/token + JSON structural overhead
 
 
-def _select_model() -> str:
-    """Pick the Anthropic model based on the active RFP mode.
-
-    Writer mode uses Opus 4.7 to match the original Korean RFP Writer
-    agent's design; autonomous and legacy modes use Sonnet 4.5.
-    """
-    if os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
+def _select_model(config) -> str:
+    """Pick the Anthropic model. Interactive proposal mode uses Opus 4.7."""
+    if config.proposal_mode == "interactive":
         return MODEL_RFP_WRITER
     return MODEL
 
-# Special tool name that short-circuits the agentic loop: Claude uses it to
-# pause and ask the user a clarifying question. The loop returns the question
-# text to Slack and waits for the user's next message to resume.
-ASK_USER_TOOL = "ask_user_question"
+
+# Capability registry — composed once at import (config is static per process).
+_CAPS = registry.active_capabilities(CONFIG)
+registry.validate_registry(_CAPS)            # startup self-check — fails fast
+_SYSTEM_PROMPT = registry.build_system_prompt(_CAPS)
+_TOOLS = registry.build_tools(_CAPS)
 
 # Returned by run() when the short-circuit posted a Block Kit question (with
 # buttons) directly via slack_client — the listener must NOT also say() the
@@ -324,8 +323,6 @@ def run(
     if store is None:
         store = STORE
 
-    profile = {"system_prompt": SYSTEM_PROMPT_KR, "tools": NOTION_TOOLS}
-
     ctx = RunContext(
         thread_ts=thread_ts,
         channel_id=channel_id,
@@ -333,7 +330,7 @@ def run(
         budget=RunBudget(),
         user_id=user_id,
     )
-    dispatch = _build_dispatch(ctx)
+    dispatch = registry.build_dispatch(_CAPS, ctx)
 
     # Sanitize on load: a history poisoned by a past max_tokens truncation
     # (orphan tool_use with no paired tool_result) self-heals here instead of
@@ -350,12 +347,12 @@ def run(
         # ample for a tool-call loop). cache_control on the last tool
         # creates one breakpoint covering all preceding tools.
         kwargs = {
-            "model": _select_model(),
+            "model": _select_model(CONFIG),
             "max_tokens": MAX_TOKENS,
             "system": [
                 {
                     "type": "text",
-                    "text": profile["system_prompt"],
+                    "text": _SYSTEM_PROMPT,
                     "cache_control": {"type": "ephemeral"},
                 }
             ],
@@ -365,7 +362,7 @@ def run(
             "messages": list(_trim_to_token_budget(messages)),
         }
         if not is_last:
-            tools = list(profile["tools"])
+            tools = list(_TOOLS)
             if tools:
                 tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
             kwargs["tools"] = tools
