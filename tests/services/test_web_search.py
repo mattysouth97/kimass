@@ -106,6 +106,60 @@ def test_missing_fields_become_empty_string(mock_client):
 
 
 # ---------------------------------------------------------------------------
+# Snippet source: never the opaque encrypted_content; prefer model summaries
+# ---------------------------------------------------------------------------
+
+@patch("services.web_search._anthropic_client")
+def test_encrypted_content_never_used_as_snippet(mock_client):
+    """An opaque encrypted_content token must NEVER become the snippet.
+
+    Regression (KMS-page blob): Anthropic's WebSearchResultBlock has no
+    plaintext excerpt field. The old code did snippet = page_age or
+    encrypted_content, so when page_age was None the opaque encrypted blob
+    landed in the KMS research-session page.
+    """
+    blob = "EowJCioIDxgCIiQ1YTBlYTdiMy1hNGQ0LTQ4YWYt" + "Zm9vYmFyYmF6" * 50
+    item = _make_search_result_block(title="에너지엑스", url="https://app.zillinks.com/c/X")
+    item.page_age = None              # the common case — no page age
+    item.encrypted_content = blob     # the opaque API-internal token
+
+    msg = MagicMock()
+    msg.content = [_make_tool_result_block([item])]
+    mock_client.messages.create.return_value = msg
+
+    results = ws.web_search("에너지엑스 회사")
+
+    assert len(results) == 1
+    assert blob not in results[0]["snippet"]
+    # No model summary and no page_age → empty snippet, never the blob.
+    assert results[0]["snippet"] == ""
+
+
+@patch("services.web_search._anthropic_client")
+def test_snippet_uses_model_written_summary(mock_client):
+    """When the search model emits per-source summary JSON, that is the snippet."""
+    url = "https://app.zillinks.com/c/X"
+    item = _make_search_result_block(title="에너지엑스", url=url)
+    item.page_age = None
+    item.encrypted_content = "OPAQUE_TOKEN_xxxxxxxx"
+
+    text_block = MagicMock()
+    text_block.type = "text"
+    text_block.text = (
+        '[{"url": "https://app.zillinks.com/c/X", '
+        '"summary": "에너지엑스는 에너지 관리 솔루션을 제공하는 기업입니다."}]'
+    )
+
+    msg = MagicMock()
+    msg.content = [_make_tool_result_block([item]), text_block]
+    mock_client.messages.create.return_value = msg
+
+    results = ws.web_search("에너지엑스 회사")
+
+    assert results[0]["snippet"] == "에너지엑스는 에너지 관리 솔루션을 제공하는 기업입니다."
+
+
+# ---------------------------------------------------------------------------
 # max_results cap
 # ---------------------------------------------------------------------------
 

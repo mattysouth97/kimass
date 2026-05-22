@@ -22,6 +22,21 @@ _TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"\s+")
 _TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 
+# <script>/<style> bodies are never readable page text. A JavaScript SPA
+# ships its bootstrap data — often a base64 blob — inside <script>; stripping
+# only the tag markers leaks that blob as "text". Remove these blocks WHOLE
+# (tag + contents) before _TAG_RE strips the remaining tag markers.
+_SCRIPT_STYLE_RE = re.compile(
+    r"<(script|style)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL
+)
+
+# Second pass: an UNCLOSED <script>/<style> opener (truncated/streamed HTML
+# where the closing tag never arrives) is not a balanced pair, so the regex
+# above skips it and its body leaks. Drop the opener plus its body up to the
+# next tag. Runs after _SCRIPT_STYLE_RE so balanced pairs whose body legitimately
+# contains "<" (e.g. `if (a < b)`) are already gone and not truncated here.
+_OPEN_SCRIPT_STYLE_RE = re.compile(r"<(?:script|style)\b[^>]*>[^<]*", re.IGNORECASE)
+
 
 def fetch(url: str, max_chars: int = _DEFAULT_MAX_CHARS) -> dict:
     """Fetch a URL and return its text content.
@@ -75,6 +90,8 @@ def fetch(url: str, max_chars: int = _DEFAULT_MAX_CHARS) -> dict:
                 title_match = _TITLE_RE.search(text)
                 if title_match:
                     title = title_match.group(1).strip()[:200]
+                text = _SCRIPT_STYLE_RE.sub(" ", text)
+                text = _OPEN_SCRIPT_STYLE_RE.sub(" ", text)
                 text = _TAG_RE.sub(" ", text)
                 text = _WHITESPACE_RE.sub(" ", text).strip()
 
