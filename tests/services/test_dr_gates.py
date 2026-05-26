@@ -230,3 +230,37 @@ def test_strip_then_citation_check_passes_on_mixed_input():
     result = citation_check(findings=cleaned, sources=sources)
     assert result.passed is True
     assert result.failures == []
+
+
+def test_domain_of_strips_www_prefix_not_arbitrary_w_chars():
+    """Regression: str.lstrip('www.') strips ANY leading run of {w, .} chars,
+    so 'weforum.org' was mangled to 'eforum.org'. Only a literal 'www.' prefix
+    should be removed."""
+    from services.dr_gates import _domain_of
+    assert _domain_of("https://www.kpmg.com/report") == "kpmg.com"
+    assert _domain_of("https://weforum.org/agenda") == "weforum.org"
+    assert _domain_of("https://worldbank.org") == "worldbank.org"
+
+
+def test_strip_does_not_mangle_w_leading_sourced_domain():
+    """A sourced citation to a w-leading domain must survive strip_unsourced_
+    citations intact — not be re-emitted with a mangled domain."""
+    from services.dr_gates import strip_unsourced_citations
+    findings = "2026 전망 (출처: weforum.org)."
+    sources = [{"url": "https://weforum.org/agenda"}]
+    out = strip_unsourced_citations(findings, sources)
+    assert "(출처: weforum.org)" in out
+    # The mangled-domain token must NOT appear (note: bare "eforum.org" is a
+    # substring of "weforum.org", so assert on the full citation token).
+    assert "(출처: eforum.org)" not in out
+
+
+def test_citation_check_passes_w_leading_domain_when_sourced():
+    """citation_check must not flag a w-leading domain as unsourced when its
+    URL is in the source list."""
+    from services.dr_gates import citation_check
+    findings = "사실 (출처: weforum.org)."
+    sources = [{"url": "https://weforum.org/agenda", "title": "T"}]
+    result = citation_check(findings=findings, sources=sources)
+    assert result.passed is True
+    assert result.failures == []

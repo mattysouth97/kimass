@@ -37,10 +37,19 @@ def _get_anthropic_client():
 _CITATION_RE = re.compile(r"\(출처:\s*([^)]+?)\)")
 
 
+def _strip_www_prefix(host: str) -> str:
+    """Remove a literal leading 'www.' prefix.
+
+    NOT str.lstrip('www.') — that strips any leading run of {w, .} characters
+    and mangles real domains ('weforum.org' -> 'eforum.org').
+    """
+    return host[4:] if host.startswith("www.") else host
+
+
 def _domain_of(url: str) -> str:
     try:
-        netloc = urlparse(url).netloc
-        return netloc.lower().lstrip("www.")
+        netloc = urlparse(url).netloc.lower()
+        return _strip_www_prefix(netloc)
     except Exception:
         return ""
 
@@ -77,8 +86,8 @@ def strip_unsourced_citations(findings: str, sources: list) -> str:
     source_domains = _source_domain_set(sources)
 
     def _normalize(token: str) -> str:
-        # Lower-case, strip www., drop any path component the LLM may have added.
-        return token.strip().lower().lstrip("www.").split("/")[0]
+        # Lower-case, strip a leading www., drop any path the LLM may have added.
+        return _strip_www_prefix(token.strip().lower()).split("/")[0]
 
     def _replace(m: "re.Match") -> str:
         raw = m.group(1)
@@ -130,7 +139,7 @@ def citation_check(*, findings: str, sources: list) -> GateResult:
 
     unsourced: list = []
     for m in _CITATION_RE.finditer(findings):
-        raw = m.group(1).strip().lower().lstrip("www.")
+        raw = _strip_www_prefix(m.group(1).strip().lower())
         cited = raw.split("/")[0]  # drop any path component the LLM may have included
         if cited and cited not in source_domains:
             if cited not in unsourced:
