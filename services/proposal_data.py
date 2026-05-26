@@ -17,6 +17,7 @@ pipeline is expected to surface those placeholders to the analyst.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from dataclasses import dataclass, field
@@ -393,3 +394,89 @@ def render_gantt_table(tasks: list[ScheduleTask], period_months: int) -> str:
     if not rows:
         rows = [[_MISSING] + [""] * months]
     return _md_table(header, rows)
+
+
+# ---------------------------------------------------------------------------
+# RequirementsLedger (Phase D — W1 L0–L4, Task T1)
+#
+# Consolidates the untyped dict shape coming out of services.rfp_extract
+# (and optionally services.propose_pipeline._extract_rfp_structure) into a
+# typed ledger that L1 (Win-Theme Strategist), L2 (section agents), and L3
+# (Compliance / Evaluation gates) can read against. Deterministic req_ids
+# let L3 gate reports quote requirements back to the user by ID.
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class LedgerEntry:
+    req_id: str
+    requirement_text: str
+    source_section: str
+    weight: float = 0.0
+
+
+@dataclass
+class RequirementsLedger:
+    entries: list[LedgerEntry] = field(default_factory=list)
+    detected_fields: dict[str, str] = field(default_factory=dict)
+    required_sections: list[str] = field(default_factory=list)
+
+
+def _req_id_for(title: str, content: str) -> str:
+    """Stable 8-hex-char ID derived from (title, content).
+
+    Same input → same id, so a ledger rebuilt from an identical parser run is
+    bit-stable. Different content under the same title produces a different id,
+    which matters for gate-report traceability. MD5 is fine here — the threat
+    model is "stable cross-run identifier," not collision resistance.
+    """
+    digest = hashlib.md5(f"{title}\n{content}".encode("utf-8")).hexdigest()
+    return f"REQ-{digest[:8]}"
+
+
+def build_requirements_ledger(
+    extracted: dict,
+    *,
+    weights: dict[str, float] | None = None,
+    required_sections: list[str] | None = None,
+) -> RequirementsLedger:
+    """Consolidate RFP parser output into a typed requirements ledger.
+
+    `extracted` is the dict returned by services.rfp_extract.extract_rfp —
+    expected to carry `sections: list[{title, content}]` plus
+    `detected_fields: dict`. Malformed or missing keys degrade to empty
+    collections rather than raising; a non-dict section item is skipped.
+    Each section becomes one LedgerEntry; empty section content yields the
+    `[확인 필요]` placeholder so downstream gates can flag the gap explicitly.
+    """
+    sections_raw = extracted.get("sections") if isinstance(extracted, dict) else None
+    if not isinstance(sections_raw, list):
+        sections_raw = []
+
+    weights = weights or {}
+    entries: list[LedgerEntry] = []
+    for sec in sections_raw:
+        if not isinstance(sec, dict):
+            continue
+        title = str(sec.get("title") or _MISSING)
+        content_raw = sec.get("content")
+        text = str(content_raw).strip() if content_raw else ""
+        entries.append(
+            LedgerEntry(
+                req_id=_req_id_for(title, text),
+                requirement_text=text or _MISSING,
+                source_section=title,
+                weight=float(weights.get(title, 0.0)),
+            )
+        )
+
+    detected = extracted.get("detected_fields") if isinstance(extracted, dict) else None
+    if not isinstance(detected, dict):
+        detected = {}
+    detected_fields = {str(k): str(v) for k, v in detected.items()}
+
+    return RequirementsLedger(
+        entries=entries,
+        detected_fields=detected_fields,
+        required_sections=list(required_sections) if required_sections else [],
+    )

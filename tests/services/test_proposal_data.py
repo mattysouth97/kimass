@@ -287,3 +287,131 @@ def test_render_gantt_table_empty_tasks_still_renders():
     out = pd.render_gantt_table([], period_months=3)
     header_line = out.splitlines()[0]
     assert header_line.count("|") == 5
+
+
+# ---------------------------------------------------------------------------
+# RequirementsLedger (Phase D — W1 L0–L4, Task T1)
+# ---------------------------------------------------------------------------
+
+
+_SAMPLE_EXTRACTED = {
+    "full_text": "irrelevant for the consolidator",
+    "sections": [
+        {
+            "title": "사업 개요",
+            "content": "BEMS 시스템 구축 및 통합 관리 플랫폼 개발",
+        },
+        {
+            "title": "기술 요구사항",
+            "content": "에너지 최적화 알고리즘 + IoT 게이트웨이 연동 + 실시간 모니터링",
+        },
+        {
+            "title": "제출 서류",
+            "content": "기술제안서, 가격제안서, 회사소개서",
+        },
+    ],
+    "detected_fields": {
+        "발주처": "○○공단",
+        "제출 기한": "2026-06-30",
+    },
+}
+
+
+def test_build_requirements_ledger_creates_one_entry_per_section():
+    ledger = pd.build_requirements_ledger(_SAMPLE_EXTRACTED)
+    assert len(ledger.entries) == 3
+    titles = [e.source_section for e in ledger.entries]
+    assert titles == ["사업 개요", "기술 요구사항", "제출 서류"]
+    texts = [e.requirement_text for e in ledger.entries]
+    assert "BEMS" in texts[0]
+    assert "IoT 게이트웨이" in texts[1]
+
+
+def test_build_requirements_ledger_req_ids_are_deterministic_and_unique():
+    a = pd.build_requirements_ledger(_SAMPLE_EXTRACTED)
+    b = pd.build_requirements_ledger(_SAMPLE_EXTRACTED)
+    ids_a = [e.req_id for e in a.entries]
+    ids_b = [e.req_id for e in b.entries]
+    # Same input → same ids (deterministic).
+    assert ids_a == ids_b
+    # All ids unique within a ledger.
+    assert len(set(ids_a)) == len(ids_a)
+    # Ids follow REQ-<hex> shape (8-char hash suffix).
+    for rid in ids_a:
+        assert rid.startswith("REQ-")
+        assert len(rid) == len("REQ-") + 8
+
+
+def test_build_requirements_ledger_different_content_yields_different_id():
+    other = {
+        "full_text": "",
+        "sections": [{"title": "사업 개요", "content": "전혀 다른 내용"}],
+        "detected_fields": {},
+    }
+    base = pd.build_requirements_ledger(_SAMPLE_EXTRACTED)
+    alt = pd.build_requirements_ledger(other)
+    # Same title, different content → different req_id.
+    assert base.entries[0].req_id != alt.entries[0].req_id
+
+
+def test_build_requirements_ledger_empty_section_content_defaults_to_placeholder():
+    extracted = {
+        "full_text": "",
+        "sections": [
+            {"title": "기술 요구사항", "content": ""},
+            {"title": "제출 기한"},  # no 'content' key at all
+        ],
+        "detected_fields": {},
+    }
+    ledger = pd.build_requirements_ledger(extracted)
+    assert len(ledger.entries) == 2
+    assert ledger.entries[0].requirement_text == _MISSING
+    assert ledger.entries[1].requirement_text == _MISSING
+
+
+def test_build_requirements_ledger_applies_weights_from_dict():
+    weights = {"기술 요구사항": 0.5, "사업 개요": 0.3}
+    ledger = pd.build_requirements_ledger(_SAMPLE_EXTRACTED, weights=weights)
+    by_title = {e.source_section: e for e in ledger.entries}
+    assert by_title["사업 개요"].weight == 0.3
+    assert by_title["기술 요구사항"].weight == 0.5
+    # Title not in weights → defaults to 0.0.
+    assert by_title["제출 서류"].weight == 0.0
+
+
+def test_build_requirements_ledger_carries_detected_fields_and_required_sections():
+    ledger = pd.build_requirements_ledger(
+        _SAMPLE_EXTRACTED,
+        required_sections=["사업이해", "기술제안", "수행계획"],
+    )
+    assert ledger.detected_fields["발주처"] == "○○공단"
+    assert ledger.detected_fields["제출 기한"] == "2026-06-30"
+    assert ledger.required_sections == ["사업이해", "기술제안", "수행계획"]
+
+
+def test_build_requirements_ledger_handles_malformed_input_gracefully():
+    """Missing/wrong-type top-level keys should not crash — degrade to empty."""
+    ledger = pd.build_requirements_ledger({})
+    assert ledger.entries == []
+    assert ledger.detected_fields == {}
+    assert ledger.required_sections == []
+
+    ledger2 = pd.build_requirements_ledger({"sections": "not a list"})
+    assert ledger2.entries == []
+
+
+def test_build_requirements_ledger_skips_non_dict_section_items():
+    """A parser glitch yielding a non-dict in sections must be skipped, not crash."""
+    extracted = {
+        "sections": [
+            {"title": "사업 개요", "content": "ok"},
+            "garbage",
+            None,
+            {"title": "기술 요구사항", "content": "ok2"},
+        ],
+        "detected_fields": {},
+    }
+    ledger = pd.build_requirements_ledger(extracted)
+    assert len(ledger.entries) == 2
+    assert ledger.entries[0].source_section == "사업 개요"
+    assert ledger.entries[1].source_section == "기술 요구사항"
