@@ -13,10 +13,9 @@ from pathlib import Path
 import docx as _docx_pkg
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
-    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
-)
+from tests._rfp_mode import rfp_mode_skipif
+
+pytestmark = rfp_mode_skipif
 from docx.oxml.ns import qn
 
 from services import proposal_data as pd
