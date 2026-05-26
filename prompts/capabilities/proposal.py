@@ -440,8 +440,32 @@ _RFP_TOOLS = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# W1 L0–L4 architectural note (Phase D — Task T9)
+#
+# Brief addendum that tells the agent the *shape* of compose_hwpx_draft's
+# internals post-Phase-D. The agent never invokes the L1/L2/L3 modules
+# directly — `compose_hwpx_draft` (legacy) and `services.propose_orchestrator
+# .propose_l0_l4` (new) both encapsulate them. This note exists so the agent
+# can answer "how does the pipeline work" honestly and so it understands the
+# gate-blocked / [강제 진행] flow surfaced by the L3 gates.
+# ---------------------------------------------------------------------------
+_L0_L4_NOTE = """
+
+---
+
+### W1 L0–L4 아키텍처 (Phase D)
+
+`compose_hwpx_draft` 내부는 L0(요구사항 원장) → L1(승부 주제 + 5 섹션 outline) → L2(5 섹션 병렬 작성: 사업이해 · 기술제안 · 수행계획 · 관리방안 · 회사역량) → L3(Consistency · Compliance · Evaluation 3 게이트) → L4(정리 + 문서 렌더링) 파이프라인입니다.
+
+L3 게이트가 차단하면 사용자에게 `[강제 진행]` / `[수정 요청]` 버튼이 제시됩니다. 강제 진행을 선택하면 검증 경고가 결과 페이지에 함께 기록되고 L4가 진행됩니다.
+"""
+
+
 def _prompt_section(mode: str) -> str:
     base = _RFP_SECTION if mode == "autonomous" else _RFP_WRITER_SECTION
+    if mode == "autonomous":
+        base = base + _L0_L4_NOTE
     if _RFP_METHODOLOGY:
         return base + "\n\n" + _METHODOLOGY_BRIDGE + _RFP_METHODOLOGY
     return base

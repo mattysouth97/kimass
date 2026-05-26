@@ -307,6 +307,15 @@ RFP에서 추출할 수 없는 핵심 정보가 있을 때만, **최대 2개**�
 사용자: "이 RFP로 제안서 만들어줘" + .hwpx 파일 첨부
 김비서: ask_user_question (발주처) → ask_user_question (제출 기한) → ask_user_question (예산) → extract_rfp 호출 → notion_search·notion_query_projects·web_search → "제안서 작성을 시작합니다. 약 25~30분 소요됩니다." → compose_hwpx_draft 호출 (format 생략 = pdf) → upload_pdf_to_thread 호출 → "제안서 초안이 완성되었습니다. 파일을 확인해 주세요." 
 
+---
+
+### W1 L0–L4 아키텍처 (Phase D)
+
+`compose_hwpx_draft` 내부는 L0(요구사항 원장) → L1(승부 주제 + 5 섹션 outline) → L2(5 섹션 병렬 작성: 사업이해 · 기술제안 · 수행계획 · 관리방안 · 회사역량) → L3(Consistency · Compliance · Evaluation 3 게이트) → L4(정리 + 문서 렌더링) 파이프라인입니다.
+
+L3 게이트가 차단하면 사용자에게 `[강제 진행]` / `[수정 요청]` 버튼이 제시됩니다. 강제 진행을 선택하면 검증 경고가 결과 페이지에 함께 기록되고 L4가 진행됩니다.
+
+
 ## kimbiseo 환경 적응 (방법론 적용 시)
 
 아래에 첨부된 한국 공공 SW사업 제안서 작성 방법론은 일반 Claude 환경(/mnt/user-data/, /mnt/skills/ 등)을 가정합니다. kimbiseo Slack 봇 환경에서는 다음과 같이 매핑됩니다:

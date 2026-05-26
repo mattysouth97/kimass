@@ -61,3 +61,28 @@ def test_proposal_dispatch_stubs_uploads_without_channel():
     assert "upload_pdf_to_thread" in dispatch
     with pytest.raises(RuntimeError, match="channel_id"):
         dispatch["upload_pdf_to_thread"]({"pdf_path": "x"})
+
+
+# ---------------------------------------------------------------------------
+# Phase D — Task T9: L0–L4 architectural note in autonomous mode
+# ---------------------------------------------------------------------------
+
+
+def test_proposal_autonomous_section_mentions_l0_l4_architecture():
+    """Phase D T9: the autonomous prompt must tell the agent about the
+    L0→L4 internal shape so it can answer "how does the pipeline work"
+    accurately and understand the [강제 진행] / [수정 요청] gate-block flow."""
+    cap = proposal_cap.get_capability(Config(proposal_mode="autonomous"))
+    assert cap is not None
+    text = cap.prompt_section
+    assert "L0" in text and "L4" in text
+    assert "강제 진행" in text and "수정 요청" in text
+
+
+def test_proposal_interactive_section_does_NOT_include_l0_l4_note():
+    """The L0–L4 note is autonomous-only — interactive mode is a different
+    user flow (5-10 turn dialog) and doesn't need the orchestrator detail."""
+    cap = proposal_cap.get_capability(Config(proposal_mode="interactive"))
+    assert cap is not None
+    # The unique marker that identifies the autonomous-only note.
+    assert "W1 L0–L4 아키텍처" not in cap.prompt_section
