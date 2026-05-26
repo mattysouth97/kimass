@@ -203,3 +203,61 @@ class TestProposalFinalizeError:
         msg = str(err)
         assert "2" in msg  # count
         assert "제출 차단" in msg or "최종화 실패" in msg
+
+
+# ---------------------------------------------------------------------------
+# L3 Consistency Gate (Phase D — W1 L0–L4, Task T4)
+# ---------------------------------------------------------------------------
+
+
+def test_consistency_gate_returns_dr_gates_GateResult_type():
+    from services.dr_gates import GateResult
+    from services.proposal_finalize import consistency_gate
+    result = consistency_gate("# 깨끗한 문서\n\n본문")
+    assert isinstance(result, GateResult)
+    assert result.name == "consistency"
+
+
+def test_consistency_gate_passes_on_clean_draft():
+    from services.proposal_finalize import consistency_gate
+    clean = "# 제안서\n\n## 1장 사업이해\n\n본 사업은 ... 입니다."
+    result = consistency_gate(clean)
+    assert result.passed is True
+    assert result.failures == []
+    assert result.error is None
+
+
+def test_consistency_gate_fails_on_p0_tbd():
+    """A TBD in a budget/price paragraph blocks the build."""
+    from services.proposal_finalize import consistency_gate
+    draft = "## 예산\n\n총 예산은 (단가 협의 후 확정 · TBD) 산정 예정.\n"
+    result = consistency_gate(draft)
+    assert result.passed is False
+    assert result.failures
+    # Each failure carries paragraph context (the P0 keyword shows up).
+    assert any(("예산" in f) or ("단가" in f) for f in result.failures)
+
+
+def test_consistency_gate_fails_on_leftover_bare_TBD():
+    """A bare 'TBD' (not paren-wrapped) is a flag-loud failure."""
+    from services.proposal_finalize import consistency_gate
+    draft = "## 일정\n\n착수일은 TBD.\n"
+    result = consistency_gate(draft)
+    assert result.passed is False
+    assert any("TBD" in f for f in result.failures)
+
+
+def test_consistency_gate_infra_error_returns_advisory_pass(monkeypatch):
+    """Per the dr_gates convention: an infra-level failure (not an evidence
+    finding) returns passed=True with error set — gates don't block on
+    programming-level bugs."""
+    from services import proposal_finalize as pf
+
+    def boom(_md):
+        raise RuntimeError("internal disk full")
+
+    monkeypatch.setattr(pf, "finalize", boom)
+    result = pf.consistency_gate("anything")
+    assert result.passed is True
+    assert result.error is not None
+    assert "disk full" in result.error
