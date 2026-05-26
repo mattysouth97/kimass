@@ -360,3 +360,175 @@ class TestKbSkip:
                                   client=client, logger=logger)
 
         logger.exception.assert_called()
+
+
+# ---------------------------------------------------------------------------
+# W1 RFP gate-override (Phase D — Task T8)
+# ---------------------------------------------------------------------------
+
+
+class TestBuildW1GateBlockedBlocks:
+    def test_returns_section_plus_actions_with_two_buttons(self):
+        from listeners.approvals import build_w1_gate_blocked_blocks
+        blocks = build_w1_gate_blocked_blocks("aid-w1-1",
+                                              ["REQ-aa: 누락", "weak 가격"])
+        assert len(blocks) == 2
+        assert blocks[0]["type"] == "section"
+        assert blocks[1]["type"] == "actions"
+        elements = blocks[1]["elements"]
+        assert len(elements) == 2
+        action_ids = {e["action_id"] for e in elements}
+        assert action_ids == {"w1_force_proceed", "w1_request_edit"}
+        # Both buttons carry the approval_id in their value.
+        for e in elements:
+            assert e["value"] == "aid-w1-1"
+        # The 강제 진행 button is styled primary.
+        force_btn = next(e for e in elements if e["action_id"] == "w1_force_proceed")
+        assert force_btn.get("style") == "primary"
+
+    def test_renders_failures_into_section_text(self):
+        from listeners.approvals import build_w1_gate_blocked_blocks
+        blocks = build_w1_gate_blocked_blocks("aid", ["fail one", "fail two"])
+        text = blocks[0]["text"]["text"]
+        assert "fail one" in text and "fail two" in text
+
+    def test_caps_rendered_failures_at_ten_with_truncation_note(self):
+        from listeners.approvals import build_w1_gate_blocked_blocks
+        many = [f"fail {i}" for i in range(15)]
+        text = build_w1_gate_blocked_blocks("aid", many)[0]["text"]["text"]
+        assert "fail 0" in text
+        assert "fail 9" in text
+        assert "fail 10" not in text  # truncated
+        assert "5건 생략" in text or "외 5건" in text
+
+
+class TestHandleW1ForceProceed:
+    def test_pops_pending_op_and_calls_orchestrator_with_gate_override(self):
+        import listeners.approvals as approvals
+        approvals._PENDING["aid-fp1"] = {
+            "kind": "w1_rfp_gate_blocked",
+            "args": {"intake": {"sections": []}, "company_deck_summary": "deck"},
+            "thread_ts": "111.222",
+            "channel_id": "C1",
+        }
+
+        captured = {}
+
+        def fake_orch(intake, *, company_deck_summary, gate_override):
+            captured["intake"] = intake
+            captured["deck"] = company_deck_summary
+            captured["override"] = gate_override
+            return {"blocked": False, "gate_overrides": ["compliance"]}
+
+        posts = []
+        result = approvals.handle_w1_force_proceed(
+            "aid-fp1",
+            post_message=lambda ch, ts, text: posts.append((ch, ts, text)),
+            orchestrator=fake_orch,
+        )
+        assert captured["override"] is True
+        assert captured["deck"] == "deck"
+        assert result["blocked"] is False
+        # Pending op has been popped — not retryable.
+        assert "aid-fp1" not in approvals._PENDING
+        # User got a success message mentioning the overridden gate.
+        assert len(posts) == 1
+        assert "강제 진행" in posts[0][2]
+        assert "compliance" in posts[0][2]
+
+    def test_expired_approval_returns_None_without_posting(self):
+        import listeners.approvals as approvals
+        posts = []
+        result = approvals.handle_w1_force_proceed(
+            "missing",
+            post_message=lambda ch, ts, text: posts.append((ch, ts, text)),
+            orchestrator=lambda *a, **kw: {},
+        )
+        assert result is None
+        assert posts == []
+
+    def test_rerun_still_blocked_posts_block_message(self):
+        import listeners.approvals as approvals
+        approvals._PENDING["aid-fp2"] = {
+            "args": {"intake": {}}, "thread_ts": "1", "channel_id": "C",
+        }
+        posts = []
+        approvals.handle_w1_force_proceed(
+            "aid-fp2",
+            post_message=lambda ch, ts, text: posts.append(text),
+            orchestrator=lambda intake, **kw: {"blocked": True, "gate_overrides": []},
+        )
+        assert any("차단" in t for t in posts)
+
+    def test_orchestrator_exception_posts_error_and_returns_None(self):
+        import listeners.approvals as approvals
+        approvals._PENDING["aid-fp3"] = {
+            "args": {"intake": {}}, "thread_ts": "1", "channel_id": "C",
+        }
+        posts = []
+
+        def boom(*a, **kw):
+            raise RuntimeError("network down")
+
+        result = approvals.handle_w1_force_proceed(
+            "aid-fp3",
+            post_message=lambda ch, ts, text: posts.append(text),
+            orchestrator=boom,
+        )
+        assert result is None
+        assert any("network down" in t for t in posts)
+
+
+class TestHandleW1RequestEdit:
+    def test_sets_edit_pending_flag_and_prompts_user(self):
+        import listeners.approvals as approvals
+        approvals._PENDING["aid-edit1"] = {
+            "args": {"intake": {}}, "thread_ts": "1", "channel_id": "C",
+        }
+        posts = []
+        result = approvals.handle_w1_request_edit(
+            "aid-edit1",
+            post_message=lambda ch, ts, text: posts.append(text),
+        )
+        # Op remains pending (not popped) and is now flagged for edit.
+        assert "aid-edit1" in approvals._PENDING
+        assert approvals._PENDING["aid-edit1"]["w1_edit_pending"] is True
+        assert result is approvals._PENDING["aid-edit1"]
+        # User got a prompt.
+        assert len(posts) == 1
+        assert "수정" in posts[0]
+
+    def test_expired_approval_returns_None_without_posting(self):
+        import listeners.approvals as approvals
+        posts = []
+        result = approvals.handle_w1_request_edit(
+            "missing",
+            post_message=lambda ch, ts, text: posts.append(text),
+        )
+        assert result is None
+        assert posts == []
+
+
+class TestRegisterApprovalsRegistersW1Actions:
+    def test_w1_force_proceed_action_is_registered(self):
+        from listeners.approvals import register_approvals
+        mock_app, registered = _make_mock_app()
+        register_approvals(mock_app)
+        assert "w1_force_proceed" in registered
+        assert "w1_request_edit" in registered
+
+    def test_w1_force_proceed_handler_dispatches_to_module_helper(self, monkeypatch):
+        from listeners import approvals
+        # Replace the orchestrator with a fake that records the call.
+        called = {}
+        monkeypatch.setattr(
+            approvals, "handle_w1_force_proceed",
+            lambda aid, *, post_message, orchestrator=None: called.setdefault("aid", aid),
+        )
+        mock_app, registered = _make_mock_app()
+        approvals.register_approvals(mock_app)
+        registered["w1_force_proceed"](
+            ack=MagicMock(), body=_make_body("aid-rt"),
+            client=_make_mock_client(), logger=_make_mock_logger(),
+        )
+        assert called["aid"] == "aid-rt"
