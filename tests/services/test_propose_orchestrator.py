@@ -224,6 +224,190 @@ def test_propose_l0_l4_exports_layer_types():
     """__all__ re-exports the load-bearing layer types so downstream callers
     don't need to know which sub-module they live in."""
     from services import propose_orchestrator as po
-    for name in ("propose_l0_l4", "GateResult", "LedgerEntry",
+    for name in ("propose_l0_l4", "propose_and_render",
+                 "GateResult", "LedgerEntry",
                  "RequirementsLedger", "StrategyOutput", "W1_SECTIONS"):
         assert hasattr(po, name)
+
+
+# ---------------------------------------------------------------------------
+# propose_and_render — the public successor to compose_hwp_draft
+# ---------------------------------------------------------------------------
+
+
+def _fake_l0_l4_result(blocked=False, gate_overrides=None):
+    """Build a propose_l0_l4-shaped result dict for stubbing."""
+    from services.dr_gates import GateResult
+    from services.proposal_data import build_requirements_ledger
+    from services.proposal_l1_strategist import StrategyOutput
+    ledger = build_requirements_ledger({
+        "sections": [{"title": "사업 개요", "content": "x"}, {"title": "기술", "content": "y"}],
+        "detected_fields": {},
+    })
+    return {
+        "ledger": ledger,
+        "strategy": StrategyOutput(win_themes=[], section_outlines=[]),
+        "sections": {s: f"## {s}\n\nbody\n" for s in ("사업이해", "기술제안", "수행계획", "관리방안", "회사역량")},
+        "full_draft_md": "draft markdown",
+        "gate_results": [
+            GateResult(name="consistency", passed=True, failures=[]),
+            GateResult(name="compliance", passed=True, failures=[]),
+            GateResult(name="evaluation", passed=True, failures=[]),
+        ],
+        "blocked": blocked,
+        "gate_overrides": list(gate_overrides or []),
+        "final_md": None if blocked else "## 최종\n\n본문\n",
+    }
+
+
+def _fake_ctx():
+    """Minimal stand-in for RunContext — only the attributes propose_and_render
+    forwards into _compose_via_document need to exist."""
+    from unittest.mock import MagicMock
+    return MagicMock()
+
+
+def test_propose_and_render_happy_path_returns_legacy_shape(monkeypatch, tmp_path):
+    from services import propose_orchestrator as po
+    monkeypatch.setattr(po, "propose_l0_l4",
+                        lambda intake, **kw: _fake_l0_l4_result())
+    # _compose_via_document lives in propose_pipeline; stub it via the lazy
+    # import seam used inside propose_and_render.
+    import services.propose_pipeline as pp
+    out_file = tmp_path / "proposal.pdf"
+    out_file.write_bytes(b"%PDF-1.4\nfake\n")
+    monkeypatch.setattr(pp, "_compose_via_document",
+                        lambda md, intake, ctx, format: out_file)
+
+    result = po.propose_and_render({"sections": []}, ctx=_fake_ctx(), format="pdf")
+
+    # Legacy-shape keys.
+    assert result["output_path"] == str(out_file)
+    assert result["hwpx_path"] == str(out_file)
+    assert result["summary_md"]
+    assert "phase_timings_ms" in result and isinstance(result["phase_timings_ms"], dict)
+    assert "l0_l4_ms" in result["phase_timings_ms"]
+    assert "compose_ms" in result["phase_timings_ms"]
+    # Phase-D additions.
+    assert result["blocked"] is False
+    assert result["gate_overrides"] == []
+    assert result["ledger_size"] == 2
+    assert len(result["gate_results"]) == 3
+
+
+def test_propose_and_render_blocked_returns_no_file(monkeypatch):
+    """When propose_l0_l4 reports blocked, no file is rendered and the
+    output_path is empty so the caller can surface the gate-block UI."""
+    from services import propose_orchestrator as po
+    monkeypatch.setattr(po, "propose_l0_l4",
+                        lambda intake, **kw: _fake_l0_l4_result(blocked=True))
+    # _compose_via_document MUST NOT be called when blocked.
+    import services.propose_pipeline as pp
+    called = {"n": 0}
+
+    def boom(*a, **kw):
+        called["n"] += 1
+        raise AssertionError("renderer must not run when blocked")
+
+    monkeypatch.setattr(pp, "_compose_via_document", boom)
+
+    result = po.propose_and_render({"sections": []}, ctx=_fake_ctx())
+    assert result["blocked"] is True
+    assert result["output_path"] == ""
+    assert result["hwpx_path"] == ""
+    assert result["final_md"] is None
+    assert called["n"] == 0
+    assert "L3 게이트 검증 실패" in result["summary_md"]
+
+
+def test_propose_and_render_propagates_kwargs_to_l0_l4(monkeypatch, tmp_path):
+    """company_deck_summary, gate_override, client all flow through."""
+    from services import propose_orchestrator as po
+    captured = {}
+
+    def spy(intake, **kw):
+        captured.update(kw)
+        return _fake_l0_l4_result(gate_overrides=["compliance"] if kw.get("gate_override") else [])
+
+    monkeypatch.setattr(po, "propose_l0_l4", spy)
+    import services.propose_pipeline as pp
+    monkeypatch.setattr(pp, "_compose_via_document",
+                        lambda md, intake, ctx, format: tmp_path / "p.pdf")
+
+    fake_client = object()
+    result = po.propose_and_render(
+        {"sections": []},
+        ctx=_fake_ctx(),
+        format="docx",
+        company_deck_summary="회사소개 텍스트",
+        gate_override=True,
+        client=fake_client,
+    )
+    assert captured["company_deck_summary"] == "회사소개 텍스트"
+    assert captured["gate_override"] is True
+    assert captured["client"] is fake_client
+    assert result["gate_overrides"] == ["compliance"]
+
+
+def test_propose_and_render_format_routes_to_compose_via_document(monkeypatch, tmp_path):
+    """The `format` argument propagates verbatim into _compose_via_document."""
+    from services import propose_orchestrator as po
+    monkeypatch.setattr(po, "propose_l0_l4",
+                        lambda intake, **kw: _fake_l0_l4_result())
+    import services.propose_pipeline as pp
+    seen_formats = []
+
+    def spy_render(md, intake, ctx, format):
+        seen_formats.append(format)
+        return tmp_path / f"out.{format}"
+
+    monkeypatch.setattr(pp, "_compose_via_document", spy_render)
+
+    for fmt in ("pdf", "docx", "hwpx"):
+        po.propose_and_render({"sections": []}, ctx=_fake_ctx(), format=fmt)
+    assert seen_formats == ["pdf", "docx", "hwpx"]
+
+
+def test_propose_and_render_summary_md_mentions_metrics(monkeypatch, tmp_path):
+    """summary_md is a short Korean diagnostic — must include key counts."""
+    from services import propose_orchestrator as po
+    monkeypatch.setattr(po, "propose_l0_l4",
+                        lambda intake, **kw: _fake_l0_l4_result())
+    import services.propose_pipeline as pp
+    monkeypatch.setattr(pp, "_compose_via_document",
+                        lambda md, intake, ctx, format: tmp_path / "p.pdf")
+
+    summary = po.propose_and_render({"sections": []}, ctx=_fake_ctx())["summary_md"]
+    assert "요구사항 원장" in summary
+    assert "L3 게이트" in summary
+    assert "통과" in summary
+
+
+def test_capability_dispatch_now_routes_to_propose_and_render(monkeypatch):
+    """The bot's capability dispatch must call propose_and_render — not the
+    legacy compose_hwp_draft. This is the "retirement" that #2 ships."""
+    from config import Config
+    from prompts.capabilities import proposal as proposal_cap
+    from services.run_budget import RunBudget
+    from services.run_context import RunContext
+
+    captured = {}
+    from services import propose_orchestrator as po
+
+    def fake_render(intake, **kw):
+        captured["called"] = True
+        return {"output_path": "/tmp/x.pdf", "blocked": False}
+
+    monkeypatch.setattr(po, "propose_and_render", fake_render)
+    # Also stub legacy so a regression (dispatch still calls it) is loud.
+    from services import propose_pipeline as pp
+    monkeypatch.setattr(pp, "compose_hwp_draft",
+                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError(
+                            "capability dispatch must NOT call legacy compose_hwp_draft")))
+
+    cap = proposal_cap.get_capability(Config(proposal_mode="autonomous"))
+    ctx = RunContext(thread_ts="t", channel_id="C1", slack_client=object(), budget=RunBudget())
+    dispatch = cap.dispatch_factory(ctx)
+    result = dispatch["compose_hwpx_draft"]({"intake": {"sections": []}, "format": "pdf"})
+    assert captured.get("called") is True
+    assert result["output_path"] == "/tmp/x.pdf"

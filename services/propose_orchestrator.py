@@ -150,8 +150,116 @@ def propose_l0_l4(
     }
 
 
+# ---------------------------------------------------------------------------
+# propose_and_render — the public successor to propose_pipeline.compose_hwp_draft
+#
+# Wraps propose_l0_l4 (markdown only) with the existing file-rendering layer
+# from propose_pipeline._compose_via_document (pdf/docx/hwpx writers). The
+# capability dispatch in prompts/capabilities/proposal.py routes the agent's
+# `compose_hwpx_draft` tool here; legacy compose_hwp_draft is no longer reached
+# from the bot's primary code path and can be deleted in a future cleanup.
+# ---------------------------------------------------------------------------
+
+
+def _summarize(result: dict) -> str:
+    """One-paragraph Korean summary derived from the L0→L4 result."""
+    n_req = len(result["ledger"].entries)
+    n_themes = len(result["strategy"].win_themes)
+    n_sections = len(result["sections"])
+    gates_passed = sum(1 for g in result["gate_results"] if g.passed)
+    overrides = result.get("gate_overrides") or []
+    bits: list[str] = [
+        f"요구사항 원장 {n_req}건",
+        f"승부 주제 {n_themes}개",
+        f"섹션 {n_sections}개",
+        f"L3 게이트 {gates_passed}/{len(result['gate_results'])} 통과",
+    ]
+    if overrides:
+        bits.append(f"재정의된 게이트: {', '.join(overrides)}")
+    return " · ".join(bits)
+
+
+def propose_and_render(
+    intake: dict,
+    *,
+    ctx,
+    format: str = "pdf",
+    company_deck_summary: str = "",
+    gate_override: bool = False,
+    client: Any = None,
+) -> dict:
+    """W1 L0→L4 pipeline + document rendering.
+
+    The successor to `services.propose_pipeline.compose_hwp_draft`. Runs the
+    five layer modules to produce L4-cleaned markdown, then hands off to the
+    existing `_compose_via_document` renderer to produce a pdf/docx/hwpx file.
+
+    Returns a dict matching the legacy caller contract — `output_path`,
+    `hwpx_path`, `summary_md`, `phase_timings_ms` — plus the new Phase-D
+    fields `gate_results`, `blocked`, `gate_overrides`, `ledger_size`.
+
+    When L3 gates block (and `gate_override=False`), `output_path` is empty
+    and `blocked=True` — no document is rendered. The caller is expected to
+    surface the L3 findings via the Slack `[강제 진행]` / `[수정 요청]`
+    buttons (`listeners.approvals.build_w1_gate_blocked_blocks`) and re-call
+    with `gate_override=True` on the user's confirmation.
+    """
+    import time
+
+    phase_timings: dict[str, int] = {}
+
+    t0 = time.perf_counter()
+    result = propose_l0_l4(
+        intake,
+        company_deck_summary=company_deck_summary,
+        gate_override=gate_override,
+        client=client,
+    )
+    phase_timings["l0_l4_ms"] = int((time.perf_counter() - t0) * 1000)
+
+    if result["blocked"]:
+        # Caller (the listeners flow + the Slack button handlers) surfaces
+        # the gate report via build_w1_gate_blocked_blocks; no file is
+        # rendered. Mirrors the propose_l0_l4 contract — final_md is None
+        # and we propagate that as a structural signal rather than an
+        # exception so the agent's tool call doesn't fault.
+        return {
+            "output_path": "",
+            "hwpx_path": "",
+            "summary_md": "L3 게이트 검증 실패로 출력이 보류되었습니다. " + _summarize(result),
+            "phase_timings_ms": phase_timings,
+            "gate_results": result["gate_results"],
+            "blocked": True,
+            "gate_overrides": result["gate_overrides"],
+            "ledger_size": len(result["ledger"].entries),
+            "final_md": None,
+        }
+
+    # Reuse the existing file-rendering seam from propose_pipeline.
+    # Lazy import keeps the orchestrator load-time cheap and avoids circular
+    # imports through proposal_finalize -> dr_gates -> propose_orchestrator.
+    from services.propose_pipeline import _compose_via_document
+
+    t1 = time.perf_counter()
+    output_file = _compose_via_document(result["final_md"], intake, ctx, format)
+    phase_timings["compose_ms"] = int((time.perf_counter() - t1) * 1000)
+
+    return {
+        "output_path": str(output_file),
+        "hwpx_path": str(output_file),   # legacy alias
+        "summary_md": _summarize(result),
+        "phase_timings_ms": phase_timings,
+        "gate_results": result["gate_results"],
+        "blocked": False,
+        "gate_overrides": result["gate_overrides"],
+        "ledger_size": len(result["ledger"].entries),
+        "final_md": result["final_md"],
+    }
+
+
 __all__ = [
     "propose_l0_l4",
+    "propose_and_render",
     # Re-exported types so callers don't need to know which sub-module they
     # live in.
     "GateResult",

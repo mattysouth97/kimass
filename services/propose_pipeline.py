@@ -740,7 +740,15 @@ _VALID_FORMATS = {"hwpx", "hwp", "docx", "pdf", "pptx"}
 
 
 def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -> dict:
-    """Korean RFP→draft pipeline entry point.
+    """**DEPRECATED — superseded by services.propose_orchestrator.propose_and_render.**
+
+    The bot's capability dispatch (prompts/capabilities/proposal.py) now routes
+    the agent's compose_hwpx_draft tool through propose_and_render → propose_l0_l4
+    (W1 L0→L4 pipeline) + _compose_via_document (file renderer). This function
+    remains for backward compatibility with direct callers; new code should not
+    use it.
+
+    Korean RFP→draft pipeline entry point (legacy 9-step shape).
 
     Args:
         intake: Dict with keys like rfp_path, company_deck_path, pricing,

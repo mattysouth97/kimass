@@ -373,7 +373,10 @@ class TestRfpIntakeCacheDispatch:
             captured["format"] = format
             return {"output_path": "/tmp/x.hwpx", "summary_md": "s"}
 
-        with patch("services.propose_pipeline.compose_hwp_draft", side_effect=_fake_compose):
+        # Phase D: dispatch routes through propose_orchestrator.propose_and_render
+        # (not the legacy compose_hwp_draft anymore — the legacy function lives
+        # on for direct callers but the capability dispatch is migrated).
+        with patch("services.propose_orchestrator.propose_and_render", side_effect=_fake_compose):
             dispatch = _build_dispatch(self._ctx())
             # Agent echoes back only a truncated preview — must be IGNORED.
             dispatch["compose_hwpx_draft"]({"intake": {"full_text": "잘린 미리보기"}, "format": "pdf"})
@@ -391,7 +394,8 @@ class TestRfpIntakeCacheDispatch:
             captured["intake"] = intake
             return {"output_path": "/tmp/x.hwpx", "summary_md": "s"}
 
-        with patch("services.propose_pipeline.compose_hwp_draft", side_effect=_fake_compose):
+        # Phase D: dispatch routes through propose_orchestrator.propose_and_render.
+        with patch("services.propose_orchestrator.propose_and_render", side_effect=_fake_compose):
             dispatch = _build_dispatch(self._ctx())  # no cache file written
             agent_intake = {"full_text": "직접 제공된 intake", "sections": []}
             dispatch["compose_hwpx_draft"]({"intake": agent_intake})

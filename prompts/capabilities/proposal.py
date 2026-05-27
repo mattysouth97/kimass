@@ -508,7 +508,7 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
     always succeeds but the tool raises on invocation.
     """
     from services import rfp_extract as _rfp_extract_mod
-    from services import propose_pipeline as _propose_pipeline_mod
+    from services import propose_orchestrator as _propose_orchestrator_mod
     from services import slack_upload as _slack_upload_mod
 
     thread_ts = ctx.thread_ts
@@ -558,7 +558,12 @@ def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
                     "intake-cache read failed, using agent-supplied intake: %s",
                     _cache_exc,
                 )
-        return _propose_pipeline_mod.compose_hwp_draft(
+        # Phase D — route to the L0→L4 orchestrator instead of the legacy
+        # compose_hwp_draft. propose_and_render wraps propose_l0_l4 with the
+        # same file-rendering layer (_compose_via_document) so the return
+        # dict shape stays compatible with upload_pdf_to_thread / Notion KB
+        # backup / project-page auto-create on the caller side.
+        return _propose_orchestrator_mod.propose_and_render(
             intake=intake if intake is not None else inp,
             ctx=ctx,
             # PDF is the default deliverable: the in-process pdf_writer
