@@ -15,16 +15,16 @@ import io
 import os
 import struct
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
-    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
-)
+from tests._rfp_mode import rfp_mode_skipif
+
+pytestmark = rfp_mode_skipif
 
 # Ensure SKILL_DIR is deterministic in tests regardless of environment
 _FAKE_SKILL_DIR = "/fake/hwpx-core"
@@ -233,7 +233,7 @@ class TestBuild:
             build(template="base", section_xml_path=section, output_path=output)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("build_hwpx.py")
         assert "--template" in argv
         assert "base" in argv
@@ -358,7 +358,7 @@ class TestValidate:
             validate(hwpx)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("validate.py")
         assert str(hwpx) in argv
         assert "--strict" not in argv
@@ -428,7 +428,7 @@ class TestPageGuard:
             page_guard(reference=ref, output=out)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("page_guard.py")
         assert "--reference" in argv
         assert str(ref) in argv
@@ -492,7 +492,7 @@ class TestTextExtract:
             result = text_extract(hwpx)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("text_extract.py")
         assert str(hwpx) in argv
         assert "--markdown" not in argv
@@ -554,7 +554,7 @@ class TestMdParser:
             result = md_parser(md, out_json)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("md_parser.py")
         # md_parser.py's CLI is `[--output OUTPUT] input` — the input is a
         # positional, the output is an OPTION. Regression guard: the output
@@ -635,7 +635,7 @@ class TestXmlWriter:
             result = xml_writer(parsed, out_xml)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("xml_writer.py")
         assert "--input" in argv
         assert str(parsed) in argv
@@ -757,7 +757,7 @@ class TestAnalyzeTemplate:
             result = analyze_template(hwpx, style_map)
 
         argv = mock_run.call_args[0][0]
-        assert argv[0] == "python"
+        assert argv[0] == sys.executable
         assert argv[1].endswith("analyze_template.py")
         assert argv[2] == str(hwpx)  # input is positional
         assert "--style-map" in argv

@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -137,7 +138,7 @@ def build(
         HwpxValidationError: On subprocess failure, timeout, or invalid output.
     """
     argv = [
-        "python",
+        sys.executable,
         str(SKILL_DIR / "scripts" / "build_hwpx.py"),
         "--output", str(output_path),
     ]
@@ -164,7 +165,7 @@ def validate(hwpx_path: Path, *, strict: bool = False, timeout_s: int = 60) -> N
     Raises:
         HwpxValidationError: On non-zero exit or timeout.
     """
-    argv = ["python", str(SKILL_DIR / "scripts" / "validate.py"), str(hwpx_path)]
+    argv = [sys.executable, str(SKILL_DIR / "scripts" / "validate.py"), str(hwpx_path)]
     if strict:
         argv.append("--strict")
     _run(argv, timeout_s, stage="validate")
@@ -182,7 +183,7 @@ def page_guard(reference: Path, output: Path, *, timeout_s: int = 60) -> None:
         HwpxValidationError: On non-zero exit or timeout.
     """
     argv = [
-        "python",
+        sys.executable,
         str(SKILL_DIR / "scripts" / "page_guard.py"),
         "--reference", str(reference),
         "--output", str(output),
@@ -209,7 +210,7 @@ def text_extract(
     Raises:
         HwpxValidationError: On non-zero exit or timeout.
     """
-    argv = ["python", str(SKILL_DIR / "scripts" / "text_extract.py"), str(hwpx_path)]
+    argv = [sys.executable, str(SKILL_DIR / "scripts" / "text_extract.py"), str(hwpx_path)]
     if format == "markdown":
         argv.append("--markdown")
     result = _run(argv, timeout_s, stage="text_extract")
@@ -240,7 +241,7 @@ def md_parser(
     # positionally made argparse reject it ("unrecognized arguments"),
     # which surfaced as `HwpxValidationError: md_parser failed (exit=2)`.
     argv = [
-        "python",
+        sys.executable,
         str(SKILL_DIR / "scripts" / "md_parser.py"),
         str(md_path),
         "--output", str(out_parsed_json_path),
@@ -278,7 +279,7 @@ def xml_writer(
         HwpxValidationError: On non-zero exit or timeout.
     """
     argv = [
-        "python",
+        sys.executable,
         str(SKILL_DIR / "scripts" / "xml_writer.py"),
         "--input", str(parsed_json_path),
         "--output", str(output_xml_path),
@@ -316,7 +317,7 @@ def analyze_template(
         HwpxValidationError: On non-zero exit or timeout.
     """
     argv = [
-        "python",
+        sys.executable,
         str(SKILL_DIR / "scripts" / "analyze_template.py"),
         str(hwpx_path),
         "--style-map", str(style_map_path),
@@ -373,7 +374,7 @@ def image_embed(
 
     try:
         argv = [
-            "python",
+            sys.executable,
             str(SKILL_DIR / "scripts" / "image_embedder.py"),
             "--hwpx", str(hwpx_path),
             "--images-dir", str(images_dir),

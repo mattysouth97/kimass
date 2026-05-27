@@ -21,6 +21,8 @@ See .omc/plans/proposal-quality-upgrade.md Phase 1.
 
 import re
 
+from services.dr_gates import GateResult
+
 # [src: deck#slide-12], [src: intake], [src: reference#p-34], [src:tender#line-5]
 _CITATION_RE = re.compile(r"\[src:[^\]]*\]")
 
@@ -194,4 +196,38 @@ def finalize(md: str) -> str:
         raise ProposalFinalizeError(
             [f"미인식 TBD 표현: {ln.strip()}" for ln in leftover]
         )
+    return md
+
+
+# ---------------------------------------------------------------------------
+# L3 Consistency Gate (Phase D — W1 L0–L4, Task T4)
+# ---------------------------------------------------------------------------
+
+
+def consistency_gate(draft_md: str) -> GateResult:
+    """L3 Consistency Gate.
+
+    Runs `finalize()` on the draft and reports any blocking items (P0 TBDs
+    or leftover bare `TBD`) as a `GateResult`. The gate REPORTS — it does
+    not perform the cleanup itself. T7's orchestrator calls `finalize()`
+    separately when this gate passes.
+
+    Mirrors the convention in services.dr_gates:
+      - Evidence finding (unresolved P0 TBD, leftover TBD)
+            → passed=False, failures=[...]
+      - Infra failure (unexpected exception, not an evidence finding)
+            → passed=True, error="..." (advisory pass — don't block on a
+              programming-level bug)
+    """
+    try:
+        finalize(draft_md)
+        return GateResult(name="consistency", passed=True, failures=[])
+    except ProposalFinalizeError as e:
+        return GateResult(
+            name="consistency",
+            passed=False,
+            failures=list(e.blocking_items),
+        )
+    except Exception as e:
+        return GateResult(name="consistency", passed=True, failures=[], error=str(e))
     return md

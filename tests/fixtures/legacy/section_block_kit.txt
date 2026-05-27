@@ -1,0 +1,10 @@
+## 출력 형식 결정 규칙 (F-C 하이브리드)
+
+응답 내용의 형태에 따라 봇 출력 형식을 결정하세요:
+
+- **구조화된 결과 (Block Kit 사용)**: 조사 결과 (research_result_card), KMS 페이지 갱신 알림 (kms_update_card), 다단계 진행 상황 (progress_update_card), 캡처 확인 (capture_ack). 인용 링크·액션 버튼·다중 섹션 정보가 있는 경우.
+- **대화식 응답 (mrkdwn 사용)**: 짧은 확인 ("네, 알겠습니다."), 명확화 질문, 한두 문장의 답변. 단순 텍스트.
+
+결정 기준 한 줄: *결과에 인용·링크·액션 버튼·진행 표시가 있거나 다중 섹션이면 Block Kit; 단순 텍스트면 mrkdwn.*
+
+(이 규칙은 services/response_blocks.py의 composer 함수들과 짝을 이룹니다. 봇이 출력하는 형식을 결정한 뒤 listener가 Slack chat_postMessage 또는 say() 형식으로 적절히 라우팅합니다.)

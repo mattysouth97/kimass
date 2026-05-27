@@ -14,7 +14,7 @@ Current live workflow: **W7 (Deep Research)** as `services/deep_research.py` (Ph
 
 Architecture conflicts to be resolved before any L0–L4 refactor lands (see [adoption plan §1](.omc/plans/agentic-framework-adoption.md#1-conflict-map--framework-vs-current-product) and §6):
 
-1. **L3 gate synthesis vs. "no bot-side curation"** — the flywheel revision forbade bot-side synthesis; the framework's L3 gates require it. Resolution pending.
+1. **L3 gate synthesis vs. "no bot-side curation"** — *Resolved 2026-05-20.* L3 gates ([services/dr_gates.py](services/dr_gates.py)) are **advisory**: they run and record findings but NEVER block the L4 KMS write. A failed gate (contradiction / unsourced citation) is recorded into the KMS page as a `⚠️ 검증 경고` section, preserving the divergence as evidence rather than curating it out — upholding the flywheel "raw-write" principle. See `deep_research()` L4 in [services/deep_research.py](services/deep_research.py). (The conflict-map in [adoption plan §1](.omc/plans/agentic-framework-adoption.md) still describes the old blocking design — sync when next editing it.)
 2. **LangGraph vs. Anthropic tool-loop** — the framework names LangGraph; kimbiseo uses an Anthropic-SDK tool-call loop. Default: defer LangGraph until ≥2 workflows need fan-in/fan-out.
 3. **Per-call output-token budget** — every L2 agent must respect the ~8K output cap; long documents are section-streamed by L4, never emitted by one agent.
 
@@ -35,20 +35,23 @@ Note: the legacy `## Architecture` section below describes a pre-flywheel router
 
 Always use `.venv/Scripts/python.exe` (Windows). The project ships `requirements.txt`; no Poetry/Pipfile.
 
-## Mode env-vars (mutually exclusive — see [prompts/system_kr.py](prompts/system_kr.py) mutex check)
+## Mode env-vars
 
-- `KIMBISEO_ENABLE_RFP_MODE=1` — autonomous 30-min `.hwp` draft, ≤2 clarifying Qs
-- `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` — interactive 5-10 turn Korean RFP Writer (Opus 4.7)
-- Neither set: legacy 12-tool always-on mode (Notion + g2b + web_search + web_fetch + delegate_to_manus + ask_user_question)
+Single knob: `KIMBISEO_PROPOSAL_MODE` — takes one of three values:
 
-[prompts/tools.py](prompts/tools.py) raises `RuntimeError` at import if both flags are set.
+- `"off"` (default) — core/notion/g2b/research tools; no proposal capability
+- `"autonomous"` — 30-min `.hwp` draft mode, ≤2 clarifying Qs
+- `"interactive"` — 5-10 turn Korean RFP Writer (Opus 4.7)
+
+The legacy `KIMBISEO_ENABLE_RFP_MODE=1` and `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` vars are still accepted as a fallback — `config.py` maps them to the equivalent `proposal_mode` value. The old mutex (RuntimeError at import) has been removed.
 
 ## Architecture
 
 - **Router**: [services/agent_router.py](services/agent_router.py) — keyword classifier picks Planning / Design / Competitor profile per turn (priority: design → competitor → planning; Korean+English keywords)
 - **Profiles**: [prompts/agents/planning_agent.py](prompts/agents/planning_agent.py), [prompts/agents/design_agent.py](prompts/agents/design_agent.py), [prompts/agents/competitor_agent.py](prompts/agents/competitor_agent.py) — each carries `{name, system_prompt, tools}`
 - **Agent loop**: [services/agent.py::run](services/agent.py) — `_build_dispatch(ctx)` closure builder; `ask_user_question` short-circuits; `_call_anthropic` upgrades to `client.beta.messages.create` (header `anthropic-beta: mcp-client-2025-04-04`) when design profile + `FIGMA_MCP_TOKEN` set, then graceful-falls-back to standard endpoint on MCP auth failure (one-time per process)
-- **System prompt**: [prompts/system_kr.py](prompts/system_kr.py) — `_HEADER + _SLACK_FORMATTING_SECTION + _NOTION_SECTION + _G2B_SECTION + (RFP|WRITER section) + _FOOTER`
+- **Capability registry**: [prompts/capabilities/registry.py](prompts/capabilities/registry.py) — at startup, composes the system prompt and tool list from per-capability modules under `prompts/capabilities/` (`core`, `notion`, `g2b`, `research`, `proposal`, `figma`); active capabilities are selected by `Config.proposal_mode`.
+- **System prompt**: [prompts/system_kr.py](prompts/system_kr.py) — pure-docstring shim; actual assembly is done by the capability registry.
 - **Project KB**: [services/projects.py](services/projects.py) — `create_project_page` auto-runs after every successful `compose_hwp_draft`; `query_projects` exposed as `notion_query_projects` tool for retrieving past project context. Gated on `NOTION_PROJECTS_DB_ID` env var (no-op when unset).
 - **Figma write delegation**: [services/claude_code_delegate.py](services/claude_code_delegate.py) — spawns `claude --print --output-format json` subprocess to perform Figma writes via the user's Claude Code MCP auth (avoids needing a separate Figma MCP OAuth token). Gated on `KIMBISEO_ENABLE_CC_DELEGATE=1`.
 
@@ -149,8 +152,8 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 | Var | Required? | Effect |
 |---|---|---|
 | `SLACK_BOT_TOKEN` / `SLACK_APP_TOKEN` / `ANTHROPIC_API_KEY` / `NOTION_API_KEY` | always | App.py fail-fasts at startup if any is missing |
-| `KIMBISEO_ENABLE_RFP_MODE=1` / `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` | mutex, one or neither | Activates 4 RFP tools + relevant system-prompt section |
-| `KIMBISEO_COMPANY_DECK_PATH` | required in RFP_MODE | Absolute path to TheKIE PPTX/PDF deck |
+| `KIMBISEO_PROPOSAL_MODE` | optional, default `"off"` | `"off"` / `"autonomous"` / `"interactive"` — selects active capability set; legacy `KIMBISEO_ENABLE_RFP_MODE=1` / `KIMBISEO_ENABLE_RFP_WRITER_MODE=1` still accepted as fallback (mapped by `config.py`) |
+| `KIMBISEO_COMPANY_DECK_PATH` | required when KIMBISEO_PROPOSAL_MODE=autonomous | Absolute path to TheKIE PPTX/PDF deck |
 | `KIMBISEO_OUTPUT_EXTENSION` | optional, default `.hwp` | Slack upload extension on the compose output |
 | `KIMBISEO_THREAD_STATE_DB_PATH` | optional | Set on Fly → durable SQLite STORE; unset → in-memory |
 | `KIMBISEO_ENABLE_NOTION_KB_BACKUP=1` | optional, default off | After every draft, write a backup page to `KIMBISEO_DRAFTS_PARENT_PAGE_ID` |
@@ -165,7 +168,6 @@ Production deploy targets Fly.io (Singapore region). All deploy artifacts at rep
 | `KIMBISEO_CLAUDE_BINARY` | optional | Absolute path to `claude` CLI; falls back to PATH lookup |
 | `DATA_GO_KR_API_KEY` | optional | 조달청 g2b API |
 | `EXA_API_KEY` | optional | `web_search` fallback when Anthropic native search fails |
-| `MANUS_API_URL` / `MANUS_API_KEY` | optional | `delegate_to_manus` tool (external research) |
 
 ## Bot restart matters (still mostly true)
 

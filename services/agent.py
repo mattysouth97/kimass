@@ -6,29 +6,21 @@ loop until Claude produces a plain text response (stop_reason='end_turn')
 or we hit the iteration cap.
 """
 
-import datetime as _dt
+import json
 import logging
 import os
 import re
-import tempfile
 import time
-from pathlib import Path
 from typing import Callable
 from anthropic import Anthropic, BadRequestError
 
-from prompts.system_kr import SYSTEM_PROMPT_KR
-from prompts.tools import NOTION_TOOLS
-from services import notion, g2b, web_search, web_fetch
-from services import figma as _figma_mod
-from services import projects as _projects_mod
+from config import CONFIG
+from prompts.capabilities import registry
+from prompts.capabilities.core import ASK_USER_TOOL
 from services import question_blocks as _qb_mod
-from services import notion_kb as _notion_kb_mod
-from services import deep_research as _dr_mod
-from services import response_blocks as _rb_mod
 from services.run_budget import RunBudget
 from services.run_context import RunContext
 from services.thread_state import STORE, ThreadStateStore
-import json
 
 _URL_RE = re.compile(r"https?://\S+")
 _TOKEN_RE = re.compile(
@@ -73,20 +65,18 @@ _TOKEN_BUDGET = 150_000
 _CHARS_PER_TOKEN = 3  # crude: Korean ~2-3 chars/token + JSON structural overhead
 
 
-def _select_model() -> str:
-    """Pick the Anthropic model based on the active RFP mode.
-
-    Writer mode uses Opus 4.7 to match the original Korean RFP Writer
-    agent's design; autonomous and legacy modes use Sonnet 4.5.
-    """
-    if os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
+def _select_model(config) -> str:
+    """Pick the Anthropic model. Interactive proposal mode uses Opus 4.7."""
+    if config.proposal_mode == "interactive":
         return MODEL_RFP_WRITER
     return MODEL
 
-# Special tool name that short-circuits the agentic loop: Claude uses it to
-# pause and ask the user a clarifying question. The loop returns the question
-# text to Slack and waits for the user's next message to resume.
-ASK_USER_TOOL = "ask_user_question"
+
+# Capability registry — composed once at import (config is static per process).
+_CAPS = registry.active_capabilities(CONFIG)
+registry.validate_registry(_CAPS)            # startup self-check — fails fast
+_SYSTEM_PROMPT = registry.build_system_prompt(_CAPS)
+_TOOLS = registry.build_tools(_CAPS)
 
 # Returned by run() when the short-circuit posted a Block Kit question (with
 # buttons) directly via slack_client — the listener must NOT also say() the
@@ -324,8 +314,6 @@ def run(
     if store is None:
         store = STORE
 
-    profile = {"system_prompt": SYSTEM_PROMPT_KR, "tools": NOTION_TOOLS}
-
     ctx = RunContext(
         thread_ts=thread_ts,
         channel_id=channel_id,
@@ -333,7 +321,7 @@ def run(
         budget=RunBudget(),
         user_id=user_id,
     )
-    dispatch = _build_dispatch(ctx)
+    dispatch = registry.build_dispatch(_CAPS, ctx)
 
     # Sanitize on load: a history poisoned by a past max_tokens truncation
     # (orphan tool_use with no paired tool_result) self-heals here instead of
@@ -350,12 +338,12 @@ def run(
         # ample for a tool-call loop). cache_control on the last tool
         # creates one breakpoint covering all preceding tools.
         kwargs = {
-            "model": _select_model(),
+            "model": _select_model(CONFIG),
             "max_tokens": MAX_TOKENS,
             "system": [
                 {
                     "type": "text",
-                    "text": profile["system_prompt"],
+                    "text": _SYSTEM_PROMPT,
                     "cache_control": {"type": "ephemeral"},
                 }
             ],
@@ -365,7 +353,7 @@ def run(
             "messages": list(_trim_to_token_budget(messages)),
         }
         if not is_last:
-            tools = list(profile["tools"])
+            tools = list(_TOOLS)
             if tools:
                 tools[-1] = {**tools[-1], "cache_control": {"type": "ephemeral"}}
             kwargs["tools"] = tools
@@ -501,227 +489,6 @@ def run(
         "요청을 조금 더 구체적으로 말씀해 주세요."
     )
 
-
-def _raising_stub(name: str) -> Callable:
-    """Return a callable that raises RuntimeError when invoked.
-
-    Used for channel-aware tools when channel_id or slack_client is absent
-    from ctx. Raises immediately on call (not on construction) so that
-    _build_dispatch() can always construct a complete dispatch dict.
-    """
-    def _raise(*args, **kwargs):
-        raise RuntimeError(
-            f"{name} requires channel_id in ctx; "
-            "use _build_dispatch(ctx) with a valid channel_id, not None"
-        )
-    return _raise
-
-
-def _intake_cache_path(thread_ts: str) -> Path:
-    """Temp-file path holding the full extract_rfp result for a thread.
-
-    An RFP body can be ~200K tokens. Routing it through Claude's context as an
-    extract_rfp tool result AND back as the compose_hwpx_draft `intake`
-    argument blew the 200K context limit (`prompt is too long` 400). So
-    extract_rfp caches its full result here, the agent only sees a compact
-    preview, and compose_hwpx_draft reads the full intake straight off disk.
-    """
-    safe = re.sub(r"[^A-Za-z0-9._-]", "_", thread_ts) or "default"
-    return Path(tempfile.gettempdir()) / f"kimbiseo_intake_{safe}.json"
-
-
-def _build_dispatch(ctx: RunContext) -> dict[str, Callable]:
-    """Build the tool dispatch dict for this run.
-
-    Pure tools (no channel context needed) are always wired.
-    Channel-aware tools are wired when ctx contains both channel_id and
-    slack_client; otherwise a raising stub is registered so dispatch lookup
-    always succeeds but the tool raises on invocation.
-
-    The ask_user_question tool is handled by the short-circuit in run() —
-    it is NOT added to this dispatch.
-    """
-    channel_id = ctx.channel_id
-    thread_ts = ctx.thread_ts
-    slack_client = ctx.slack_client
-    user_id = ctx.user_id
-
-    # Pure tools (no ctx needed) — always wired
-    dispatch: dict[str, Callable] = {
-        "notion_search":                 lambda inp: notion.search(**inp),
-        "notion_read_page":              lambda inp: notion.read_page(**inp),
-        "notion_create_page":            lambda inp: notion.create_page(**inp),
-        "notion_append_blocks":          lambda inp: notion.append_blocks(**inp),
-        "g2b_search_bids":               lambda inp: g2b.search_bids(**inp),
-        "notion_query_database":         lambda inp: notion.query_database(**inp),
-        "notion_update_page_properties": lambda inp: notion.update_page_properties(**inp),
-        "notion_query_projects":         lambda inp: _projects_mod.query_projects(**inp),
-        "web_search":                    lambda inp: web_search.web_search(**inp),
-        "web_fetch":                     lambda inp: web_fetch.fetch(**inp),
-        "figma_get_file":                lambda inp: _figma_mod.get_file(**inp),
-        "figma_get_nodes":               lambda inp: _figma_mod.get_nodes(**inp),
-        "figma_get_image_urls":          lambda inp: _figma_mod.get_image_urls(**inp),
-        "figma_get_team_components":     lambda inp: _figma_mod.get_team_components(**inp),
-        "figma_post_comment":            lambda inp: _figma_mod.post_comment(**inp),
-    }
-
-    # Either RFP mode (autonomous) or Writer mode (interactive) registers the same 4 RFP tools.
-    if os.environ.get("KIMBISEO_ENABLE_RFP_MODE") == "1" or os.environ.get("KIMBISEO_ENABLE_RFP_WRITER_MODE") == "1":
-        from services import rfp_extract as _rfp_extract_mod
-        from services import propose_pipeline as _propose_pipeline_mod
-        from services import slack_upload as _slack_upload_mod
-
-        def _dispatch_extract_rfp(inp: dict):
-            result = _rfp_extract_mod.extract_rfp(**inp)
-            # Cache the full result (including the ~200K-token full_text) to a
-            # temp file so compose_hwpx_draft can read it WITHOUT the RFP body
-            # round-tripping through Claude's context window.
-            try:
-                _intake_cache_path(thread_ts).write_text(
-                    json.dumps(result, ensure_ascii=False), encoding="utf-8"
-                )
-            except Exception as _cache_exc:  # noqa: BLE001
-                _log.warning("extract_rfp intake-cache write failed: %s", _cache_exc)
-            # Return only a COMPACT view to the agent — structured fields plus a
-            # short preview. The agent doesn't need the raw RFP body; it just
-            # needs to know extraction succeeded so it can call compose_hwpx_draft.
-            full_text = result.get("full_text", "") or ""
-            preview = full_text[:1500]
-            if len(full_text) > 1500:
-                preview += " …(이하 생략 — compose_hwpx_draft가 캐시된 전체 본문 사용)"
-            return {
-                "status": "RFP 추출 완료",
-                "full_text_chars": len(full_text),
-                "full_text_preview": preview,
-                "sections": result.get("sections", []),
-                "detected_fields": result.get("detected_fields", {}),
-                "requires_manual_paste": result.get("requires_manual_paste", False),
-            }
-
-        dispatch["extract_rfp"] = _dispatch_extract_rfp
-
-        def _dispatch_compose_hwpx_draft(inp: dict):
-            # Prefer the full intake cached by extract_rfp — the agent only ever
-            # saw a compact preview, so whatever `intake` it echoes back here is
-            # incomplete. Fall back to the agent-supplied intake only if no
-            # cache exists (e.g. compose called without a prior extract_rfp).
-            intake = inp.get("intake")
-            cache_path = _intake_cache_path(thread_ts)
-            if cache_path.exists():
-                try:
-                    intake = json.loads(cache_path.read_text(encoding="utf-8"))
-                except Exception as _cache_exc:  # noqa: BLE001
-                    _log.warning(
-                        "intake-cache read failed, using agent-supplied intake: %s",
-                        _cache_exc,
-                    )
-            return _propose_pipeline_mod.compose_hwp_draft(
-                intake=intake if intake is not None else inp,
-                ctx=ctx,
-                # PDF is the default deliverable: the in-process pdf_writer
-                # path has no subprocess-CLI fragility. The agent may still
-                # request hwpx/hwp/docx explicitly via the tool schema.
-                format=inp.get("format", "pdf"),
-            )
-
-        dispatch["compose_hwpx_draft"] = _dispatch_compose_hwpx_draft
-
-        # Channel-aware tools: wire raising stubs if channel_id or slack_client absent
-        if channel_id and slack_client is not None:
-            # Capture channel_id/thread_ts/slack_client in closure variables
-            _ch = channel_id
-            _ts = thread_ts
-            _wc = slack_client
-
-            dispatch["upload_hwpx_to_thread"] = (
-                lambda inp: _slack_upload_mod.upload_hwpx_to_thread(
-                    channel=_ch,
-                    thread_ts=_ts,
-                    hwpx_path=inp["hwpx_path"],
-                    title=inp.get("title"),
-                    client=_wc,
-                )
-            )
-            dispatch["upload_docx_to_thread"] = (
-                lambda inp: _slack_upload_mod.upload_docx_to_thread(
-                    channel=_ch,
-                    thread_ts=_ts,
-                    docx_path=inp["docx_path"],
-                    title=inp.get("title"),
-                    client=_wc,
-                )
-            )
-            dispatch["upload_pdf_to_thread"] = (
-                lambda inp: _slack_upload_mod.upload_pdf_to_thread(
-                    channel=_ch,
-                    thread_ts=_ts,
-                    pdf_path=inp["pdf_path"],
-                    title=inp.get("title"),
-                    client=_wc,
-                )
-            )
-        else:
-            dispatch["upload_hwpx_to_thread"] = _raising_stub("upload_hwpx_to_thread")
-            dispatch["upload_docx_to_thread"] = _raising_stub("upload_docx_to_thread")
-            dispatch["upload_pdf_to_thread"] = _raising_stub("upload_pdf_to_thread")
-
-    # KMS + deep_research tools (always registered; runtime errors if env vars missing)
-    def _post_progress(progress) -> None:
-        """Out-of-band progress emit — Block Kit card to the Slack thread."""
-        if not (slack_client and channel_id and thread_ts):
-            return
-        try:
-            blocks = _rb_mod.progress_update_card(
-                round_num=progress.round_num,
-                total=progress.total,
-                status=progress.status,
-                detail=getattr(progress, "detail", ""),
-            )
-            slack_client.chat_postMessage(
-                channel=channel_id, thread_ts=thread_ts, blocks=blocks,
-            )
-        except Exception:  # noqa: BLE001
-            _log.warning("progress_post_failed", exc_info=True)
-
-    def _now_dt():
-        return _dt.datetime.now()
-
-    dispatch["deep_research"] = lambda inp: _dr_mod.deep_research(
-        query=inp["query"],
-        ctx={"user_id": user_id, "channel_id": channel_id, "thread_ts": thread_ts},
-        progress_callback=_post_progress,
-        tier=inp.get("tier", "deep"),
-    )
-
-    dispatch["kms_record_slack_thread"] = lambda inp: _notion_kb_mod.kms_record_slack_thread(
-        name=inp["name"],
-        original_link=inp["original_link"],
-        participants=inp.get("participants", []),
-        date=inp.get("date") or _now_dt(),
-        body_blocks=inp.get("body_blocks", []),
-        triggered_by=user_id,
-    )
-
-    dispatch["kms_record_research_session"] = lambda inp: _notion_kb_mod.kms_record_research_session(
-        name=inp["name"],
-        query=inp["query"],
-        tier=inp.get("tier", "normal"),
-        inputs=inp.get("inputs", ["Web"]),
-        triggered_by=user_id,
-        sources=inp.get("sources", []),
-        raw_notes_md=inp.get("raw_notes_md", ""),
-        original_link=inp.get("original_link", ""),
-    )
-
-    dispatch["kms_query"] = lambda inp: _notion_kb_mod.kms_query(
-        inp["filter_text"], inp.get("limit", 5),
-    )
-
-    dispatch["kms_find_page"] = lambda inp: _notion_kb_mod.kms_find_page(
-        inp["name_query"],
-    )
-
-    return dispatch
 
 
 def _execute_tool(tool_use_block, dispatch: dict) -> dict:

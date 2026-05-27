@@ -29,18 +29,21 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
-    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
-)
+from tests._rfp_mode import rfp_mode_skipif
+
+pytestmark = rfp_mode_skipif
 
 # ---------------------------------------------------------------------------
 # Env setup BEFORE importing the module under test
 # ---------------------------------------------------------------------------
 _FAKE_REFS_DIR = "/fake/propose/references"
 os.environ.setdefault("KIMBISEO_PROPOSE_REFERENCES_DIR", _FAKE_REFS_DIR)
-# Ensure RFP mode is OFF by default so import-time side-effects don't fire
-os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
+# RFP mode must be OFF *while this module imports propose_pipeline* so
+# import-time side-effects don't fire. The popped value is restored right
+# after the import below — otherwise this module would pollute the
+# KIMBISEO_ENABLE_RFP_MODE skipif gate of every test module imported after
+# it (pytest evaluates skipif eagerly at each module's import time).
+_RFP_MODE_SAVED = os.environ.pop("KIMBISEO_ENABLE_RFP_MODE", None)
 
 import services.propose_pipeline as _mod
 from services.propose_pipeline import (
@@ -56,6 +59,9 @@ from services.propose_pipeline import (
     _build_summary,
     _post_progress,
 )
+
+if _RFP_MODE_SAVED is not None:
+    os.environ["KIMBISEO_ENABLE_RFP_MODE"] = _RFP_MODE_SAVED
 from services.run_budget import RunBudget
 from services.run_context import RunContext
 

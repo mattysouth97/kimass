@@ -359,11 +359,19 @@ Per-iteration `usage` (input, output, cache_creation, cache_read) now logged on 
 
 These were always queued in the parent flywheel spec ([§8.3](../specs/2026-05-16-kimbiseo-product-redefinition-design.md#83-phase-2--slash-commands-3-days) and [§8.4](../specs/2026-05-16-kimbiseo-product-redefinition-design.md#84-phase-3--shortcuts--workflow-builder-1-week)) — independent of Phase C framework adoption.
 
-### D1: Phase 2 — Slash commands (~3 days)
+### ~~D1~~ ✅ Code shipped 2026-05-19 — Phase 2 slash commands (manual smoke pending Slack manifest update)
 
 **Trigger:** Flywheel usage-pause completion signal (parent spec §8.2). Empirical signal that dossiers compound + KB-first citation works.
 
-**Status:** Phase C just shipped; the pause hasn't formally been observed yet. **Cannot start until at least 3-5 days of real Phase-C-enabled usage.**
+**Status:** Phase C just shipped; the pause hasn't formally been observed yet. The Phase 2 *code* was implemented anyway (subagent-driven autopilot 2026-05-19) but its *production rollout* still gates on the manifest update + smoke checklist below.
+
+**Implementation:** Landed in this session's commits (after `99cf48d`): dispatcher + 3 subcommand handlers + 29 new tests landing the suite at 508 passed. Spec at [docs/superpowers/specs/2026-05-19-phase-2-slash-commands-design.md](../specs/2026-05-19-phase-2-slash-commands-design.md). Plan at [docs/superpowers/plans/2026-05-19-phase-2-slash-commands.md](2026-05-19-phase-2-slash-commands.md).
+
+**User action required to declare D1 complete in production:**
+1. Update Slack manifest per spec §6.1 (`/김비서` slash command + `should_escape: false`).
+2. Add scopes per spec §6.2 (`commands`, `channels:history`; optionally `groups:history` / `im:history` / `mpim:history`).
+3. Click "Reinstall to Workspace" in api.slack.com.
+4. Run the 5-step manual smoke per spec §8.4 (autocomplete shows `/김비서`; ask/research/capture × URL × permalink all green; zero `outcome=error` log lines).
 
 **Out-of-scope for this roadmap.** When the trigger fires:
 - Create new spec: `docs/superpowers/specs/YYYY-MM-DD-phase-2-slash-commands-design.md`

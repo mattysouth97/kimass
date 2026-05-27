@@ -32,6 +32,9 @@ WALL_CLOCK_CAP_SECONDS = 300
 
 import json as _json
 
+from services._json_lenient import loads_lenient
+
+
 _anthropic_client = None
 
 
@@ -63,7 +66,7 @@ def _decompose_query(query: str) -> list[str]:
             messages=[{"role": "user", "content": query}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        sub_qs = _json.loads(raw)
+        sub_qs = loads_lenient(raw)
         if not isinstance(sub_qs, list) or not sub_qs:
             return [query]
         return [str(q) for q in sub_qs[:5]]
@@ -91,7 +94,7 @@ def _plan_research(sub_qs: list[str]) -> dict[str, list[str]]:
             messages=[{"role": "user", "content": _json.dumps(sub_qs, ensure_ascii=False)}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        plan = _json.loads(raw)
+        plan = loads_lenient(raw)
         if not isinstance(plan, dict):
             raise ValueError("plan is not a dict")
         # Defensive: ensure every sub_q has at least one query
@@ -156,7 +159,7 @@ def _detect_gaps(*, findings: str, sub_qs: list[str]) -> list[str]:
             }, ensure_ascii=False)}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        data = _json.loads(raw)
+        data = loads_lenient(raw)
         return [str(g) for g in data.get("gaps", []) if g in sub_qs]
     except Exception as e:
         log.info("_detect_gaps fallback: %s", e)
@@ -215,6 +218,7 @@ def deep_research(
         progress_callback(ProgressUpdate(round_num=3, total=5, status="병렬 조사 · 종합 · 갭 탐지"))
         try:
             sources = _l2_fan_out(plan)
+            log.info("l2_fan_out_complete sources=%d", len(sources))
         except Exception as e:
             partial = True
             err = f"L2 fan-out: {e}"
@@ -233,6 +237,17 @@ def deep_research(
             except Exception as e:
                 partial = True
                 err = err or f"synthesize: {e}"
+                synthesis = _partial_synthesis(query, sources, [])
+            if not (synthesis or "").strip():
+                # Empty synthesis without an exception — typically thin or empty
+                # L2 sources leave the synthesis model nothing to write. Mark
+                # the run partial, fall back to a source list so the KMS page is
+                # still useful, and log it so the next occurrence is diagnosable.
+                log.warning(
+                    "synthesis_empty query=%r sources=%d — using partial fallback",
+                    query[:80], len(sources),
+                )
+                partial = True
                 synthesis = _partial_synthesis(query, sources, [])
 
         # L2 — Gap detection + one-shot re-retrieval
@@ -266,36 +281,42 @@ def deep_research(
             _dr_gates_mod.contradiction_check(findings=synthesis, sources=sources)
         )
 
-    # L4 — assembly & KMS write (gate-aware branching)
+    # L4 — assembly & KMS write.
+    #
+    # Gates are ADVISORY: a failed gate never blocks the write. The flywheel
+    # principle (context.md §0) is raw-write to KMS with no bot-side curation —
+    # a contradiction or unsourced-citation finding is evidence to *record*,
+    # not a reason to discard the whole research session. Gate failures ride
+    # into the KMS page as a verification-warning section so the divergence is
+    # preserved. See this module's docstring: "L4 ALWAYS runs."
     evidence_failures = [g for g in gate_results if not g.passed and g.error is None]
-    override = bool(ctx.get("gate_override"))
+    gate_warnings = [
+        f"{g.name}: {'; '.join(g.failures)}"
+        for g in evidence_failures
+        if g.failures
+    ]
 
-    kms_page = None
-    if evidence_failures and not override:
-        partial = True
-        err = err or f"gate_block:{','.join(g.name for g in evidence_failures)}"
-    else:
-        progress_callback(
-            ProgressUpdate(
-                round_num=5, total=5,
-                status="캡처 및 KMS 기록" if not partial else "부분 결과 KMS 기록",
-            )
+    progress_callback(
+        ProgressUpdate(
+            round_num=5, total=5,
+            status="캡처 및 KMS 기록" if not partial else "부분 결과 KMS 기록",
         )
-        override_names = [g.name for g in evidence_failures] if override and evidence_failures else None
-        try:
-            kms_page = _round_capture_to_kms(
-                query=query,
-                synthesis=synthesis or _partial_synthesis(query, sources, []),
-                sources=sources,
-                kms_cross_ref=kms_cross_ref,
-                ctx=ctx,
-                tier=tier,
-                partial=partial,
-                gate_override=override_names,
-            )
-        except Exception as e:
-            log.warning("deep_research_kms_write_failed err=%s", e)
-            err = err or f"L4: {e}"
+    )
+    kms_page = None
+    try:
+        kms_page = _round_capture_to_kms(
+            query=query,
+            synthesis=synthesis or _partial_synthesis(query, sources, []),
+            sources=sources,
+            kms_cross_ref=kms_cross_ref,
+            ctx=ctx,
+            tier=tier,
+            partial=partial,
+            gate_warnings=gate_warnings or None,
+        )
+    except Exception as e:
+        log.warning("deep_research_kms_write_failed err=%s", e)
+        err = err or f"L4: {e}"
 
     return ResearchResult(
         synthesis=synthesis,
@@ -366,7 +387,7 @@ def _round_capture_to_kms(
     ctx: dict,
     tier: str,
     partial: bool,
-    gate_override: "list[str] | None" = None,
+    gate_warnings: "list[str] | None" = None,
 ) -> Any:
     """Round 4 — write raw structured research session page to KMS."""
     inputs = ["Web"]
@@ -408,7 +429,7 @@ def _round_capture_to_kms(
         sources=source_dicts,
         raw_notes_md=synthesis,
         original_link=ctx.get("thread_url", ""),
-        gate_override=gate_override,
+        gate_warnings=gate_warnings,
     )
 
 

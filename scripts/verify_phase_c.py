@@ -3,7 +3,7 @@
 Runs four checks of the post-refactor W7 (deep_research) pipeline:
 
   1. Clean-sources path        — full pipeline against live Anthropic + Notion.
-  2. Dirty-citation + override — crafted gate failure, then override=True.
+  2. Dirty-citation advisory   — crafted gate failure; gate reports, write proceeds.
   3. Forced gate infra failure — KIMBISEO_DR_GATE_FORCE_ERROR=citation env var.
   4. Structural parity         — Step 1's and Step 3's KMS pages have the same
                                   body shape and Source=Slack.
@@ -15,9 +15,10 @@ keep them per your judgment).
 
   .venv/Scripts/python.exe scripts/verify_phase_c.py --confirm-live
 
-Step 2's "click [강제 기록]" Slack-button portion is unreachable from this
-script — that requires a Slack browser session. The backend equivalent
-(ctx["gate_override"]=True) is exercised here instead.
+Step 2 verifies the advisory-gate contract: a failed L3 gate is recorded into
+the KMS page as a verification warning and never blocks the write (flywheel:
+raw-write, no bot-side curation). The blocking + [강제 기록] override design
+this script originally checked was retired in favour of advisory gates.
 """
 from __future__ import annotations
 
@@ -98,19 +99,18 @@ def step_2_gate_block_and_override():
     assert "ghost.invalid" in cite.failures, "Step 2a: expected ghost.invalid in failures"
     print("  ✓ Step 2a PASS — gate correctly fails on unsourced citation")
 
-    print("\n  ✓ Step 2b — verifying override unit tests are green:")
+    print("\n  ✓ Step 2b — verifying advisory-gate unit tests are green:")
     import subprocess
     py = sys.executable
     result = subprocess.run(
         [py, "-m", "pytest", "-v",
-         "tests/services/test_deep_research.py::test_evidence_gate_failure_blocks_kms_write",
-         "tests/services/test_deep_research.py::test_gate_override_in_ctx_forces_kms_write",
+         "tests/services/test_deep_research.py::test_evidence_gate_failure_still_writes_kms_advisory",
          "tests/services/test_deep_research.py::test_gate_infra_error_does_NOT_block_kms_write"],
         capture_output=True, encoding="utf-8", errors="replace",
     )
     print(result.stdout[-600:] if result.stdout else "(no stdout)")
-    assert result.returncode == 0, "Step 2b: gate-block/override unit tests failed"
-    print("  ✓ Step 2 PASS — gate-block + override paths verified")
+    assert result.returncode == 0, "Step 2b: advisory-gate unit tests failed"
+    print("  ✓ Step 2 PASS — advisory gate path verified (gate failure still writes KMS)")
 
 
 def step_3_forced_infra_failure(reference_result):

@@ -20,8 +20,10 @@ Verification source for tool name constant: context7 /anthropics/anthropic-sdk-p
   rather than a forever-frozen value.
 """
 
+import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 
 import anthropic
@@ -36,6 +38,20 @@ _log = logging.getLogger("kimbiseo.web_search")
 # this constant and the matching test assertion.
 # ---------------------------------------------------------------------------
 _ANTHROPIC_WEB_SEARCH_TOOL_NAME = "web_search_20250305"
+
+# System prompt for the Anthropic web_search call. Anthropic's
+# WebSearchResultBlock exposes NO plaintext excerpt — only title, url,
+# page_age, and an opaque `encrypted_content` token (not human-readable). To
+# get a readable per-source snippet, ask the model — which CAN read the
+# decrypted page content in-context — to emit a compact JSON summary array.
+# _parse_summaries() extracts it; the snippet then falls back to page_age,
+# never to encrypted_content.
+_SEARCH_SYSTEM = (
+    "당신은 웹 검색 어시스턴트입니다. 사용자의 질문을 web_search 도구로 검색하세요. "
+    "검색을 마친 뒤, 검색에 사용한 각 출처에 대해 아래 JSON 배열 형식으로만 답하세요. "
+    "JSON 외의 설명 텍스트는 출력하지 마세요:\n"
+    '[{"url": "<출처 URL>", "summary": "<해당 페이지 내용의 핵심을 한국어 2~3문장으로>"}]'
+)
 
 # Module-level lazy clients — patched in tests via
 #   @patch("services.web_search._anthropic_client")
@@ -75,6 +91,43 @@ def _normalize(title: str, url: str, snippet: str) -> dict:
     }
 
 
+def _parse_summaries(message) -> dict:
+    """Extract a {url: summary} map from the search model's JSON output.
+
+    The Anthropic web_search call's text content holds a JSON array of
+    {"url", "summary"} objects (see _SEARCH_SYSTEM). Lenient: tolerates code
+    fences and surrounding prose; returns {} on any parse failure so the
+    caller falls back to page_age.
+    """
+    text = "".join(
+        getattr(b, "text", "") or ""
+        for b in getattr(message, "content", [])
+        if getattr(b, "type", None) == "text"
+    )
+    if not text.strip():
+        return {}
+    candidates: list[str] = [
+        re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.DOTALL).strip()
+    ]
+    array_match = re.search(r"\[.*\]", text, re.DOTALL)
+    if array_match:
+        candidates.append(array_match.group(0))
+    for candidate in candidates:
+        try:
+            data = json.loads(candidate)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(data, list):
+            continue
+        out: dict = {}
+        for entry in data:
+            if isinstance(entry, dict) and entry.get("url"):
+                out[str(entry["url"])] = str(entry.get("summary", "") or "")
+        if out:
+            return out
+    return {}
+
+
 def _anthropic_web_search(query: str, max_results: int, locale: str) -> list[dict]:
     """Call Anthropic Messages API with the built-in web_search server tool.
 
@@ -92,7 +145,8 @@ def _anthropic_web_search(query: str, max_results: int, locale: str) -> list[dic
             # determined by Anthropic's search infra, not the model tier.
             # Use the unpinned alias (matches convention in deep_research.py
             # and dr_gates.py) so this survives Haiku point releases.
-            max_tokens=2048,
+            max_tokens=4096,  # room for the per-source JSON summary array
+            system=_SEARCH_SYSTEM,
             messages=[{"role": "user", "content": query}],
             tools=[{"type": _ANTHROPIC_WEB_SEARCH_TOOL_NAME, "name": "web_search"}],
         )
@@ -107,28 +161,33 @@ def _anthropic_web_search(query: str, max_results: int, locale: str) -> list[dic
             body=e.body,
         ) from e
 
+    # Anthropic's WebSearchResultBlock has no plaintext excerpt. The readable
+    # per-source snippet comes from the model's JSON summary output; page_age
+    # is the fallback. encrypted_content is an opaque API-internal token and
+    # is NEVER used as a snippet — that produced the base64 blob in KMS pages.
+    summary_map = _parse_summaries(message)
+
     results: list[dict] = []
     for block in message.content:
         # WebSearchToolResultBlock contains a list of WebSearchResultBlock items
         if getattr(block, "type", None) == "web_search_tool_result":
             for item in getattr(block, "content", []):
                 if getattr(item, "type", None) == "web_search_result":
+                    url = getattr(item, "url", "") or ""
+                    snippet = (
+                        summary_map.get(url)
+                        or getattr(item, "page_age", "")
+                        or ""
+                    )
                     results.append(
                         _normalize(
                             title=getattr(item, "title", "") or "",
-                            url=getattr(item, "url", "") or "",
-                            snippet=getattr(item, "page_age", "")
-                            or getattr(item, "encrypted_content", "")
-                            or "",
+                            url=url,
+                            snippet=snippet,
                         )
                     )
                     if len(results) >= max_results:
                         return results
-
-    # Also check for server_tool_use blocks that directly contain results
-    for block in message.content:
-        if getattr(block, "type", None) == "server_tool_use":
-            pass  # results already captured in web_search_tool_result blocks
 
     return results[:max_results]
 

@@ -54,3 +54,7 @@ primary_region = "sin"
   # in services/agent.py already handles this, but leaving the flag set
   # adds a one-time 400 round-trip on each cold start. Skip it cleanly.
   KIMBISEO_ENABLE_CC_DELEGATE = "0"
+  # Proposal mode: "off" | "autonomous" | "interactive".
+  # "off" → core/notion/g2b/research tools only; "autonomous" → 30-min HWP
+  # draft (≤2 clarifying Qs); "interactive" → 5–10 turn Korean RFP Writer.
+  KIMBISEO_PROPOSAL_MODE = "off"

@@ -11,6 +11,22 @@ class _Hit:
     snippet: str
 
 
+class _FakeAnthropic:
+    """Minimal Anthropic stand-in: messages.create() returns a fixed text block.
+
+    Exercises the JSON-parsing helpers (_decompose_query / _plan_research /
+    _detect_gaps) without a network call.
+    """
+
+    def __init__(self, text):
+        self._text = text
+        self.messages = self
+
+    def create(self, **kwargs):
+        block = type("Block", (), {"text": self._text})()
+        return type("Resp", (), {"content": [block]})()
+
+
 def test_dr_w7_runs_five_stages_with_progress_callbacks(monkeypatch):
     from services import deep_research
 
@@ -370,7 +386,15 @@ def test_gates_run_after_synthesis_and_result_stores_outcomes(monkeypatch):
     assert result.gates[1].name == "contradiction"
 
 
-def test_evidence_gate_failure_blocks_kms_write(monkeypatch):
+def test_evidence_gate_failure_still_writes_kms_advisory(monkeypatch):
+    """Advisory contract: a failed gate records a warning INTO the KMS page —
+    it never blocks the write.
+
+    Flywheel principle (context.md §0): raw-write to KMS, no bot-side curation.
+    A contradiction / unsourced-citation finding is evidence to record, not a
+    reason to discard the research session. See deep_research module docstring
+    ("L4 ALWAYS runs").
+    """
     from services import deep_research, dr_gates
 
     monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
@@ -392,10 +416,15 @@ def test_evidence_gate_failure_blocks_kms_write(monkeypatch):
         query="x", ctx={"user_id": "U1"},
         progress_callback=lambda p: None, tier="normal",
     )
-    assert len(kms_calls) == 0
-    assert result.partial is True
-    assert result.error and "gate_block" in result.error
-    assert result.kms_page is None
+    # Write happened despite the failed gate.
+    assert len(kms_calls) == 1
+    assert result.kms_page is not None
+    # A gate failure is not a pipeline error and not a "partial" run.
+    assert result.partial is False
+    assert not (result.error and "gate_block" in result.error)
+    # The gate finding rode into the capture call as an advisory warning.
+    warnings = kms_calls[0]["gate_warnings"]
+    assert warnings and any("citation" in w and "ghost.net" in w for w in warnings)
 
 
 def test_gate_infra_error_does_NOT_block_kms_write(monkeypatch):
@@ -425,28 +454,69 @@ def test_gate_infra_error_does_NOT_block_kms_write(monkeypatch):
     assert result.kms_page is not None
 
 
-def test_gate_override_in_ctx_forces_kms_write(monkeypatch):
+def test_decompose_query_tolerates_markdown_fenced_json(monkeypatch):
+    """Sonnet wraps JSON in ```json fences despite the 'strict JSON only'
+    instruction; _decompose_query must still parse it instead of silently
+    falling back to the un-decomposed query."""
+    from services import deep_research
+
+    fenced = '```json\n["sub one", "sub two"]\n```'
+    monkeypatch.setattr(deep_research, "_get_anthropic_client",
+                        lambda: _FakeAnthropic(fenced))
+    assert deep_research._decompose_query("원본 질문") == ["sub one", "sub two"]
+
+
+def test_plan_research_tolerates_markdown_fenced_json(monkeypatch):
+    """_plan_research must parse fenced JSON instead of falling back to the
+    degraded one-query-per-sub-question plan."""
+    from services import deep_research
+
+    fenced = '```json\n{"sq1": ["q1", "q2"]}\n```'
+    monkeypatch.setattr(deep_research, "_get_anthropic_client",
+                        lambda: _FakeAnthropic(fenced))
+    assert deep_research._plan_research(["sq1"]) == {"sq1": ["q1", "q2"]}
+
+
+def test_detect_gaps_tolerates_markdown_fenced_json(monkeypatch):
+    """_detect_gaps must parse fenced JSON instead of silently reporting no gaps."""
+    from services import deep_research
+
+    fenced = '```json\n{"gaps": ["sq1"]}\n```'
+    monkeypatch.setattr(deep_research, "_get_anthropic_client",
+                        lambda: _FakeAnthropic(fenced))
+    assert deep_research._detect_gaps(findings="f", sub_qs=["sq1"]) == ["sq1"]
+
+
+def test_empty_synthesis_logs_warning_and_falls_back(monkeypatch, caplog):
+    """When _round_synthesize returns an empty/whitespace string (no exception
+    — typically thin or empty L2 sources), deep_research must log a diagnosable
+    warning and still write a KMS page built from the partial-synthesis
+    fallback rather than capturing an empty body."""
+    import logging
     from services import deep_research, dr_gates
 
     monkeypatch.setattr(deep_research, "_decompose_query", lambda q: ["sq1"])
     monkeypatch.setattr(deep_research, "_plan_research", lambda sub_qs: {"sq1": ["q1"]})
     monkeypatch.setattr(deep_research, "_l2_fan_out", lambda plan: [_Hit("u1", "t1", "s1")])
-    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "x")
+    monkeypatch.setattr(deep_research, "_round_synthesize", lambda *a: "   ")
     monkeypatch.setattr(deep_research, "_detect_gaps", lambda **kw: [])
-    capture_calls = []
+    kms_calls = []
     monkeypatch.setattr(deep_research, "_round_capture_to_kms",
-                        lambda **kw: capture_calls.append(kw) or MagicMock())
+                        lambda **kw: kms_calls.append(kw) or MagicMock())
     monkeypatch.setattr(dr_gates, "citation_check",
-                        lambda **kw: dr_gates.GateResult(name="citation", passed=False,
-                                                        failures=["ghost.net"]))
+                        lambda **kw: dr_gates.GateResult(name="citation", passed=True))
     monkeypatch.setattr(dr_gates, "contradiction_check",
                         lambda **kw: dr_gates.GateResult(name="contradiction", passed=True))
 
-    result = deep_research.deep_research(
-        query="x", ctx={"user_id": "U1", "gate_override": True},
-        progress_callback=lambda p: None, tier="normal",
-    )
-    assert len(capture_calls) == 1
-    assert "gate_override" in capture_calls[0]
-    assert capture_calls[0]["gate_override"] == ["citation"]
+    with caplog.at_level(logging.WARNING, logger="services.deep_research"):
+        result = deep_research.deep_research(
+            query="x", ctx={"user_id": "U1"},
+            progress_callback=lambda p: None, tier="normal",
+        )
+    # KMS page still written despite the empty synthesis.
+    assert len(kms_calls) == 1
     assert result.kms_page is not None
+    # The occurrence is diagnosable in the logs.
+    assert "synthesis_empty" in caplog.text
+    # Capture received the non-empty partial-synthesis fallback, not "   ".
+    assert kms_calls[0]["synthesis"].strip()

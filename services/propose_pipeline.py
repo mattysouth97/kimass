@@ -29,9 +29,11 @@ from services import hwpx_runner
 from services import notion_kb
 from services import docx_writer
 from services import pdf_writer
+from services import pptx_writer
 from services import proposal_data
 from services import proposal_document
 from services import proposal_finalize
+from services import proposal_scaffolds
 from services.run_context import RunContext
 
 _log = logging.getLogger("kimbiseo.propose_pipeline")
@@ -411,11 +413,13 @@ def _generate_outline(rfp: dict, parsed: dict) -> str:
         f"- {s}" for s in rfp.get("required_sections", _CANONICAL_SECTIONS)
     )
     deck_summary = _text_from_doc(parsed.get("deck", {}))[:500]
+    proposal_class = rfp.get("proposal_class") or "연구용역"
 
     prompt = (
         prompt_template
         .replace("{required_sections}", sections_text)
         .replace("{deck_summary}", deck_summary)
+        .replace("{proposal_class}", proposal_class)
     )
 
     client = _get_client()
@@ -458,6 +462,7 @@ def _expand_draft(outline: str, parsed: dict) -> str:
         .replace("{outline}", outline)
         .replace("{references}", references_text)
         .replace("{tender_text}", tender_text)
+        .replace("{scaffold_examples}", proposal_scaffolds.all_scaffold_examples())
     )
 
     client = _get_client()
@@ -657,7 +662,7 @@ def _compose_via_document(
     ctx,
     format: str,
 ) -> Path:
-    """Run the ProposalDocument compose for one of pdf / docx / hwpx / hwp.
+    """Run the ProposalDocument compose for one of pdf / docx / pptx / hwpx / hwp.
 
     1. Load config (company / client / schedule) with graceful fallback.
     2. Build the format-agnostic ``ProposalDocument``.
@@ -690,6 +695,9 @@ def _compose_via_document(
     if format == "docx":
         out_path = output_dir / "proposal.docx"
         return docx_writer.build_document(doc, out_path)
+    if format == "pptx":
+        out_path = output_dir / "proposal.pptx"
+        return pptx_writer.build_document(doc, out_path)
     if format in ("hwpx", "hwp"):
         out_path = output_dir / "proposal.hwpx"
         return hwpx_runner.build_document(
@@ -728,11 +736,19 @@ def _build_summary(rfp: dict, outline: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-_VALID_FORMATS = {"hwpx", "hwp", "docx", "pdf"}
+_VALID_FORMATS = {"hwpx", "hwp", "docx", "pdf", "pptx"}
 
 
 def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -> dict:
-    """Korean RFP→draft pipeline entry point.
+    """**DEPRECATED — superseded by services.propose_orchestrator.propose_and_render.**
+
+    The bot's capability dispatch (prompts/capabilities/proposal.py) now routes
+    the agent's compose_hwpx_draft tool through propose_and_render → propose_l0_l4
+    (W1 L0→L4 pipeline) + _compose_via_document (file renderer). This function
+    remains for backward compatibility with direct callers; new code should not
+    use it.
+
+    Korean RFP→draft pipeline entry point (legacy 9-step shape).
 
     Args:
         intake: Dict with keys like rfp_path, company_deck_path, pricing,
@@ -867,7 +883,7 @@ def compose_hwp_draft(intake: dict, *, ctx: "RunContext", format: str = "pdf") -
     proposal_final_md = proposal_finalize.finalize(proposal_md)
 
     # Progress 8/9 — 문서 변환
-    _format_label = {"docx": "DOCX", "pdf": "PDF"}.get(format, "HWPX")
+    _format_label = {"docx": "DOCX", "pdf": "PDF", "pptx": "PPTX"}.get(format, "HWPX")
     _post_progress(ctx, step=8, total=9, label=f"{_format_label} 변환 및 문서 검증")
 
     # Step 9: compose — hwpx_runner (hwpx/hwp), docx_writer (docx), or

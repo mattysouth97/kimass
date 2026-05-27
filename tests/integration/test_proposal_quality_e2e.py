@@ -32,10 +32,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
-    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
-)
+from tests._rfp_mode import rfp_mode_skipif
+
+pytestmark = rfp_mode_skipif
 
 from services import propose_pipeline as pp
 from services.propose_pipeline import compose_hwp_draft
@@ -50,7 +49,7 @@ from services.run_context import RunContext
 
 _INTAKE_BASE: dict = {
     "rfp_path": "",  # no real file → parsers no-op
-    "company_deck_path": "",
+    "company_deck_path": "deck.pptx",  # dummy: _parsers_parallel is stubbed so this is never opened — non-empty only to satisfy compose_hwp_draft's Step-1 intake check
     "pricing": "350,000,000원",
     "team": "PM 1명, 개발자 3명, 디자이너 1명",
     "differentiators": "AI 기반 실시간 분석",

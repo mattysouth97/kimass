@@ -1,6 +1,7 @@
 """Tests for the KMS writer/reader API in notion_kb.py."""
 
 import datetime as dt
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -173,9 +174,37 @@ def test_existing_notion_kb_api_preserved():
     assert found_any, "Existing notion_kb API symbols missing — regression"
 
 
-def test_kms_record_research_session_accepts_gate_override_kwarg():
-    """Phase C contract: gate_override is an accepted kwarg."""
+def test_kms_record_research_session_accepts_gate_warnings_kwarg():
+    """Advisory contract: gate findings ride into the KMS page via the
+    gate_warnings kwarg (renamed from the obsolete blocking-era gate_override)."""
     import inspect
     from services.notion_kb import kms_record_research_session
     sig = inspect.signature(kms_record_research_session)
-    assert "gate_override" in sig.parameters
+    assert "gate_warnings" in sig.parameters
+    assert "gate_override" not in sig.parameters
+
+
+def test_kms_record_research_session_renders_gate_warnings_into_body(monkeypatch):
+    """A gate finding passed via gate_warnings is rendered into the KMS page
+    body as a verification-warning section — preserved as evidence."""
+    from services import notion_kb
+
+    client = _mock_client()
+    monkeypatch.setattr(notion_kb, "_get_client", lambda: client)
+    monkeypatch.setenv("KIMBISEO_KMS_DB_ID", "kms-db-id")
+
+    notion_kb.kms_record_research_session(
+        name="[Deep Research] BEMS 시장규모",
+        query="BEMS 시장규모",
+        tier="deep",
+        inputs=["Web"],
+        triggered_by="U1",
+        sources=[{"title": "t", "url": "https://x.com", "snippet": "s"}],
+        raw_notes_md="본문",
+        gate_warnings=["contradiction: 출처 간 2026 전망치 상이 ($10.22B vs $7.3B)"],
+    )
+
+    children = client.pages.create.call_args.kwargs["children"]
+    serialized = json.dumps(children, ensure_ascii=False)
+    assert "검증 경고" in serialized
+    assert "$10.22B" in serialized

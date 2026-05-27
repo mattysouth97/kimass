@@ -257,7 +257,7 @@ def kms_record_research_session(
     sources: list,          # list of {"title": str, "url": str, "snippet": str}
     raw_notes_md: str,
     original_link: str = "",
-    gate_override: "list[str] | None" = None,  # Phase C: gate names overridden by caller
+    gate_warnings: "list[str] | None" = None,  # advisory L3 gate findings, recorded into the page
 ) -> KmsPage:
     """Write a research-session page to KMS via the deterministic payload builder.
 
@@ -265,11 +265,14 @@ def kms_record_research_session(
     raises ImportError when called, which is intentional — the two callsite tests are
     marked xfail until Task 7' lands.
     """
-    if gate_override:
+    if gate_warnings:
+        # Advisory L3 findings (contradictions / unsourced citations) are
+        # recorded INTO the page rather than blocking the write — the
+        # divergence is evidence worth keeping. See deep_research L4.
         raw_notes_md = (raw_notes_md or "") + (
-            f"\n\n## Gate Override\n"
-            f"Overridden gates: {', '.join(gate_override)}\n"
-            f"Overridden by: {triggered_by or '(unknown)'}\n"
+            "\n\n## ⚠️ 검증 경고 (Verification Warnings)\n"
+            + "\n".join(f"- {w}" for w in gate_warnings)
+            + "\n"
         )
 
     from services.payload_builder import build_research_session_blocks  # may not exist yet (Task 7')

@@ -17,10 +17,9 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = pytest.mark.skipif(
-    not os.environ.get("KIMBISEO_ENABLE_RFP_MODE"),
-    reason="RFP mode dormant in Phase 1; set KIMBISEO_ENABLE_RFP_MODE=1 to run",
-)
+from tests._rfp_mode import rfp_mode_skipif
+
+pytestmark = rfp_mode_skipif
 
 _SKILL_DIR_ENV = os.environ.get("HWPX_CORE_SKILL_DIR") or "c:/Users/Nam/.claude/skills/hwpx-core"
 _BUILD_SCRIPT = Path(_SKILL_DIR_ENV) / "scripts" / "build_hwpx.py"

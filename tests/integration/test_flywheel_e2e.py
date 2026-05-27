@@ -164,10 +164,14 @@ def test_phase1_acceptance_check_essential_modules_importable():
     from prompts import system_kr as _sk                  # noqa: F401
     from listeners import assistant as _assistant         # noqa: F401
 
-    # NOTION_TOOLS list is populated
-    assert len(_tools.NOTION_TOOLS) > 0
+    from config import Config
+    from prompts.capabilities import registry
+
+    # The agent tool list is composed by the capability registry.
+    tools = registry.build_tools(registry.active_capabilities(Config()))
+    assert len(tools) > 0
     # All five new KMS tool names are registered
-    names = {t["name"] for t in _tools.NOTION_TOOLS}
+    names = {t["name"] for t in tools}
     assert "deep_research" in names
     assert "kms_record_slack_thread" in names
     assert "kms_record_research_session" in names
