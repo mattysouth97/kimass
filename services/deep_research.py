@@ -31,19 +31,8 @@ log = logging.getLogger(__name__)
 WALL_CLOCK_CAP_SECONDS = 300
 
 import json as _json
-import re as _re
 
-# The planning prompts ask for "strict JSON only", but Sonnet still wraps its
-# output in ```json fences on occasion. Strip a leading/trailing fence before
-# json.loads so the whole pipeline doesn't silently drop into degraded fallback
-# mode. Mirrors the fence-strip in services.dr_gates.contradiction_check.
-_JSON_FENCE_RE = _re.compile(r"^```(?:json)?\s*|\s*```\s*$", _re.DOTALL)
-
-
-def _loads_lenient(raw: str):
-    """json.loads tolerant of markdown code fences around the JSON payload."""
-    cleaned = _JSON_FENCE_RE.sub("", (raw or "").strip()).strip()
-    return _json.loads(cleaned)
+from services._json_lenient import loads_lenient
 
 
 _anthropic_client = None
@@ -77,7 +66,7 @@ def _decompose_query(query: str) -> list[str]:
             messages=[{"role": "user", "content": query}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        sub_qs = _loads_lenient(raw)
+        sub_qs = loads_lenient(raw)
         if not isinstance(sub_qs, list) or not sub_qs:
             return [query]
         return [str(q) for q in sub_qs[:5]]
@@ -105,7 +94,7 @@ def _plan_research(sub_qs: list[str]) -> dict[str, list[str]]:
             messages=[{"role": "user", "content": _json.dumps(sub_qs, ensure_ascii=False)}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        plan = _loads_lenient(raw)
+        plan = loads_lenient(raw)
         if not isinstance(plan, dict):
             raise ValueError("plan is not a dict")
         # Defensive: ensure every sub_q has at least one query
@@ -170,7 +159,7 @@ def _detect_gaps(*, findings: str, sub_qs: list[str]) -> list[str]:
             }, ensure_ascii=False)}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        data = _loads_lenient(raw)
+        data = loads_lenient(raw)
         return [str(g) for g in data.get("gaps", []) if g in sub_qs]
     except Exception as e:
         log.info("_detect_gaps fallback: %s", e)

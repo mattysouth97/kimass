@@ -11,19 +11,18 @@ Returns a typed `StrategyOutput`. On infrastructure failure or malformed JSON,
 returns an empty StrategyOutput and logs a warning — the orchestrator (T7)
 falls back to a canonical outline rather than crashing.
 
-Mirrors the JSON-fence-tolerant parse from services.deep_research (see
-_loads_lenient). This is the 2nd copy of that helper; if T5/T6 also need it,
-extract to a shared services/_json_lenient.py module then.
+JSON-fence-tolerant parse via the shared `services._json_lenient.loads_lenient`
+helper (extracted from this module + deep_research at the rule-of-three when
+T5's compliance gate needed the same behaviour).
 """
 from __future__ import annotations
 
-import json as _json
 import logging
 import os
-import re as _re
 from dataclasses import dataclass, field
 from typing import Any
 
+from services._json_lenient import loads_lenient
 from services.proposal_data import RequirementsLedger, _MISSING
 
 log = logging.getLogger(__name__)
@@ -36,14 +35,6 @@ W1_SECTIONS: tuple[str, ...] = (
     "관리방안",
     "회사역량",
 )
-
-_FENCE_RE = _re.compile(r"^```(?:json)?\s*|\s*```\s*$", _re.DOTALL)
-
-
-def _loads_lenient(raw: str):
-    """json.loads tolerant of markdown code fences. Mirrors services.deep_research."""
-    cleaned = _FENCE_RE.sub("", (raw or "").strip()).strip()
-    return _json.loads(cleaned)
 
 
 _anthropic_client: Any = None
@@ -139,7 +130,7 @@ def strategize(
             messages=[{"role": "user", "content": user_msg}],
         )
         raw = "".join(b.text for b in resp.content if hasattr(b, "text"))
-        data = _loads_lenient(raw)
+        data = loads_lenient(raw)
     except Exception as e:
         log.warning("strategize_failed err=%s — returning empty output", e)
         return StrategyOutput()
